@@ -25,7 +25,7 @@
 - 现有 143 个 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release），需要新仓库配置签名 Secrets。
 
 ## 真机状态与待办
-1. **新仓库初始化与 CI**：把本目录初始化为新 GitHub 仓库，配置独立签名密钥/Secrets，推送后确认 `ci-latest` 固定下载链接；不要复用 AI Phone 的仓库和密钥。
+1. **新仓库与 CI**：新仓库已创建为 `https://github.com/yyh4165306-gif/ai-meeting`，独立签名密钥在 `.secrets/release.keystore`（不提交，需提醒用户备份），4 个 Actions Secrets 已配置，固定下载链接为 `https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk`；后续确认 CI 构建成功并下载校验签名即可，不要复用 AI Phone 的仓库和密钥。
 2. **真机验收**：安装新包，验证权限（录音/通知）、开始/暂停/继续/结束、实时转写卡片、停止后 dataSync FGS 保活（锁屏等待）、通知完成即消失、自动恢复中断会议；短会议先验证普通话流式，再测旗舰 Fun-ASR-Nano 下载/加载/实时速度。测试时不要主动播放声音（除非用户明确允许）。
 3. **性能**：30 分钟以上会议说话人分离目前约 5–9 分钟（已把分离线程调到 6、转写线程 4）；如仍慢，研究可接受的分块/更轻分离策略或给用户“快速模式（跳过说话人分离）”。注意 1 小时音频 FloatArray 约 230MB 内存。
 4. **实时体验**：旗舰 800M 模型实时推理若落后，确认回退完整转写日志；可考虑实时滚动纪要/实时要点，但控制 LLM 调用次数与耗电；减少静音/噪声导致的误识别段。

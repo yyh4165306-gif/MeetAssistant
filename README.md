@@ -2,6 +2,16 @@
 
 独立的 Android 端侧会议记录应用（从 ai-phone 仓库拆分），目标设备为三星 Galaxy S23 Ultra（港版，Android 17），免 Root。录音、转写、说话人分离、会议纪要在手机本地完成；只有生成纪要时把转写文本发送到用户配置的 OpenAI 兼容接口。
 
+## 下载与安装
+
+每次推送到 `main`，GitHub Actions 会自动构建并发布：
+
+- 固定下载地址：[ai-meeting.apk](https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk)
+- 校验文件：[ai-meeting.apk.sha256](https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk.sha256)
+- 构建历史：[Actions](https://github.com/yyh4165306-gif/ai-meeting/actions)
+
+APK 使用独立发布签名，后续版本可直接覆盖升级；本地签名密钥在 `.secrets/release.keystore`（不会提交到仓库，请自行备份）。
+
 ## 功能
 
 - **实时转写**：录音过程中边录边转写，会议控制页显示最近段落和流式部分文本；停止后直接复用实时结果，跳过重复 ASR。
@@ -37,7 +47,7 @@
 ./gradlew assembleRelease -PappVersionCode=1 -PappVersionName=0.1.0
 ```
 
-签名可通过环境变量注入（与 CI 一致）：`SIGNING_KEYSTORE_PATH`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`；未提供时回退 debug 签名。CI 在每次推送到 `main` 时构建 APK 并发布到 `ci-latest` Release，资产名 `ai-meeting.apk`。新仓库需要在 GitHub Secrets 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
+签名可通过环境变量注入（与 CI 一致）：`SIGNING_KEYSTORE_PATH`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`；未提供时回退 debug 签名。CI 在每次推送到 `main` 时构建 APK 并发布到 `ci-latest` Release，资产名 `ai-meeting.apk`。仓库的 GitHub Actions Secrets 已配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
 
 包名：`com.yyh.aimeeting`（debug 为 `com.yyh.aimeeting.debug`），可与 AI Phone 同时安装。
 
