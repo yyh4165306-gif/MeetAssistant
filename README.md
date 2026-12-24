@@ -1,0 +1,64 @@
+# AI 会议助手
+
+独立的 Android 端侧会议记录应用（从 ai-phone 仓库拆分），目标设备为三星 Galaxy S23 Ultra（港版，Android 17），免 Root。录音、转写、说话人分离、会议纪要在手机本地完成；只有生成纪要时把转写文本发送到用户配置的 OpenAI 兼容接口。
+
+## 功能
+
+- **实时转写**：录音过程中边录边转写，会议控制页显示最近段落和流式部分文本；停止后直接复用实时结果，跳过重复 ASR。
+- **方言/口音与档位**：
+  - 旗舰档：Fun-ASR-Nano 全国方言模型（约 265MB），支持吴语、粤语、闽语、客家话、赣语、湘语、晋语 7 大方言及 26 个地区口音（河南、陕西、湖北、四川、重庆、云南、贵州、广东、广西、河北、天津、山东、安徽、南京、江苏、杭州、甘肃、宁夏等）。
+  - 中端档：普通话轻量流式模型（约 62MB）、粤语 Wenet CTC（约 117MB）、四川口音兼容 Paraformer（约 78MB，非专门四川话声学模型）。
+  - 默认按内存自动选择旗舰/中端（8GB 以下或 low-RAM 选中端），可手动切换并持久化。
+- **说话人分离**：pyannote segmentation 3.0 + 3D-Speaker CAM++ 声纹（约 30MB），结束后把说话人 ID 对齐到实时转写段落。
+- **会议纪要**：OpenAI 兼容接口，默认连接局域网 Magpie（`http://192.168.1.23:3425/v1`，API Key `magpie`，模型 `auto/deepseek-v4.1-flash`）；可在会议主页修改配置、从 `/v1/models` 加载并选择模型、测试连接。
+- **Markdown 预览**：应用内自研轻量 Markdown 渲染，支持纪要复制/分享、转写按说话人查看与重命名、重新生成纪要、删除音频/整场会议。
+- **后台可靠性**：录音使用 `microphone` 前台服务；整理阶段切换为无声 `dataSync` 前台服务保活；App 进程重启时自动恢复停在录制/整理阶段的会议。
+- **省电**：非会议期间不启动前台服务、不持有麦克风、不轮询。
+
+## 模型来源（均校验 SHA-256，存应用私有 `noBackupFilesDir`）
+
+| 模型 | 大小 | 来源 |
+|---|---|---|
+| 普通话流式 Zipformer multi-zh-hans int8 | 62MB | k2-fsa/sherpa-onnx GitHub Releases |
+| 四川口音兼容 Paraformer-zh-small | 78MB | k2-fsa/sherpa-onnx GitHub Releases |
+| 粤语 WenetSpeech-Yue int8 | 117MB | k2-fsa/sherpa-onnx GitHub Releases |
+| 旗舰 Fun-ASR-Nano（SenseVoice 图，int8） | 265MB | HuggingFace 镜像 `csukuangfj/sherpa-onnx-sense-voice-funasr-nano-int8-2025-12-17` |
+| 旧版 SenseVoice（仅兼容旧会议） | 228MB | HuggingFace 镜像 |
+| 说话人分离 pyannote 3.0 + CAM++ | 30MB | HuggingFace 镜像 |
+
+模型只在用户点击下载后联网，不会自动下载。
+
+## 构建
+
+环境：JDK 17、Android SDK 35、arm64-v8a 设备。
+
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleRelease -PappVersionCode=1 -PappVersionName=0.1.0
+```
+
+签名可通过环境变量注入（与 CI 一致）：`SIGNING_KEYSTORE_PATH`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`；未提供时回退 debug 签名。CI 在每次推送到 `main` 时构建 APK 并发布到 `ci-latest` Release，资产名 `ai-meeting.apk`。新仓库需要在 GitHub Secrets 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
+
+包名：`com.yyh.aimeeting`（debug 为 `com.yyh.aimeeting.debug`），可与 AI Phone 同时安装。
+
+## 代码结构
+
+```
+app/src/main/java/com/yyh/aimeeting/
+├── AiMeetingApp.kt              # Application：模型注册、处理器、启动恢复
+├── MainActivity.kt              # 主页 / 会话 / 详情路由 + 通知跳转
+├── asr/                         # sherpa-onnx 模型下载、校验、流式引擎
+├── agent/OpenAiClient.kt        # OpenAI 兼容客户端（complete/listModels/testConnection）
+├── data/                        # DataStore：档位与会议 AI 配置
+├── debug/                       # AppLog / CrashHandler
+├── meeting/                     # 录音、实时转写、分离、转写、纪要、仓库、前台服务
+└── ui/meeting/                  # 会议主页/控制页/详情页、Markdown 预览
+```
+
+## 已知限制
+
+- 说话人分离需要整段 WAV 读入内存，长会议（30 分钟以上）在手机上可能需要数分钟；建议单场约 1 小时内。
+- 旗舰 800M 模型实时推理速度取决于机型；实时队列落后时自动回退完整会后转写。
+- 会议纪要发送到配置的 Base URL；不发送音频。
+- 实时转写段落先不带说话人标签，详情页按说话人分离结果对齐。
+- 音频/转写/纪要存应用私有目录，不写公共存储。
