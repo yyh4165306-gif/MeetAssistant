@@ -22,7 +22,7 @@
   - 中端档普通话 62MB、粤语 117MB、四川口音兼容 Paraformer 78MB（非专门四川话模型）。
   - `MeetingModelKind` 与 `MeetingDialect` 分离，`MeetingMeta.modelKind` 持久化；默认按 RAM 自动选旗舰/中端，可手动切换并存 DataStore。
 - **纪要/详情**：`MeetingSummaryService` 用会议 AI 配置生成 Markdown；`MeetingDetailScreen` 支持 Markdown 预览、转写、重命名说话人、重新生成、旗舰模型重新转写、删除音频/会议。
-- 现有 143 个 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release），需要新仓库配置签名 Secrets。
+- 现有 143 个 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建并配置签名 Secrets（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release）。
 
 ## 真机状态与待办
 1. **新仓库与 CI**：新仓库已创建为 `https://github.com/yyh4165306-gif/ai-meeting`，独立签名密钥在 `.secrets/release.keystore`（不提交，需提醒用户备份），4 个 Actions Secrets 已配置，固定下载链接为 `https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk`；后续确认 CI 构建成功并下载校验签名即可，不要复用 AI Phone 的仓库和密钥。
