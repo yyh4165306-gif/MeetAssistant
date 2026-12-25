@@ -6,9 +6,9 @@
 
 每次推送到 `main`，GitHub Actions 会自动构建并发布：
 
-- 固定下载地址：[ai-meeting.apk](https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk)
-- 校验文件：[ai-meeting.apk.sha256](https://github.com/yyh4165306-gif/ai-meeting/releases/download/ci-latest/ai-meeting.apk.sha256)
-- 构建历史：[Actions](https://github.com/yyh4165306-gif/ai-meeting/actions)
+- 固定下载地址：[ai-meeting.apk](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk)
+- 校验文件：[ai-meeting.apk.sha256](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk.sha256)
+- 构建历史：[Actions](https://github.com/yyh4165306-gif/MeetAssistant/actions)
 
 APK 使用独立发布签名，后续版本可直接覆盖升级；本地签名密钥在 `.secrets/release.keystore`（不会提交到仓库，请自行备份）。
 
