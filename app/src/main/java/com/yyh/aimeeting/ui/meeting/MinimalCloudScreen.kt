@@ -110,7 +110,10 @@ fun MinimalCloudScreen(
         }
     }
 
-    val active = CloudMeetingBus.isActive
+    val active = state.phase == CloudMeetingPhase.CONNECTING ||
+        state.phase == CloudMeetingPhase.RECORDING ||
+        state.phase == CloudMeetingPhase.PAUSED ||
+        state.phase == CloudMeetingPhase.FINALIZING
     Scaffold(
         topBar = {
             TopAppBar(
