@@ -42,5 +42,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone|dataSync"
             android:stopWithTask="false" />
+
+        <!-- Minimal cloud mode: streams PCM to the cloud service and waits for its summary. -->
+        <service
+            android:name=".cloud.CloudMeetingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|dataSync"
+            android:stopWithTask="false" />
     </application>
 </manifest>

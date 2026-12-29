@@ -8,6 +8,10 @@ data class AppSettings(
     val meetingAiBaseUrl: String = DEFAULT_MEETING_AI_BASE_URL,
     val meetingAiApiKey: String = DEFAULT_MEETING_AI_API_KEY,
     val meetingAiModel: String = DEFAULT_MEETING_AI_MODEL,
+    /** Minimal cloud mode: only a start-meeting button; audio is streamed to the cloud service. */
+    val meetingMinimalMode: Boolean = false,
+    val meetingCloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
+    val meetingCloudToken: String = DEFAULT_CLOUD_TOKEN,
 ) {
     companion object {
         /** Local LAN Magpie gateway; the phone reaches it through the host's LAN proxy. */
@@ -15,5 +19,9 @@ data class AppSettings(
         const val DEFAULT_MEETING_AI_API_KEY = "magpie"
         /** Magpie's DeepSeek routing group; can be changed from the model picker. */
         const val DEFAULT_MEETING_AI_MODEL = "auto/deepseek-v4.1-flash"
+
+        /** Default cloud service address (Docker Compose maps the API to host port 8080). */
+        const val DEFAULT_CLOUD_BASE_URL = "http://192.168.1.23:8080"
+        const val DEFAULT_CLOUD_TOKEN = ""
     }
 }

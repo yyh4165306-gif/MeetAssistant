@@ -1,6 +1,6 @@
 # AI 会议助手
 
-独立的 Android 端侧会议记录应用（从 ai-phone 仓库拆分），目标设备为三星 Galaxy S23 Ultra（港版，Android 17），免 Root。录音、转写、说话人分离、会议纪要在手机本地完成；只有生成纪要时把转写文本发送到用户配置的 OpenAI 兼容接口。
+独立的 Android 端侧会议记录应用（从 ai-phone 仓库拆分），目标设备为三星 Galaxy S23 Ultra（港版，Android 17），免 Root。默认在手机本地完成录音、转写、说话人分离、会议纪要；也可以开启“极简模式”，把录音实时发送到自建 Docker 云端服务，由云端完成实时转写、录音存储和会议纪要，并通过管理后台查看每次会议。
 
 ## 下载与安装
 
@@ -12,9 +12,22 @@
 
 APK 使用独立发布签名，后续版本可直接覆盖升级；本地签名密钥在 `.secrets/release.keystore`（不会提交到仓库，请自行备份）。
 
+## 云端极简模式（Docker）
+
+`cloud/` 目录提供基于 Docker Compose 的云端服务：
+
+- 手机端首页可切换“极简模式”，开启后首页只保留“开始会议”按钮；
+- 手机通过 WebSocket 把 16kHz PCM 实时发送到云端，云端使用本地 sherpa-onnx 模型自动选择 ASR 模型进行实时转写；
+- 云端保存每次会议的 WAV 录音、转写分段和会议纪要；
+- 总结模型支持云端 DeepSeek，也支持本地离线千问 7B（Ollama）；
+- 管理后台 `/admin/` 可查看每次会议的摘要、转写全文、播放/下载录音。
+
+部署步骤与模型下载见 [cloud/README.md](cloud/README.md)。
+
 ## 功能
 
 - **实时转写**：录音过程中边录边转写，会议控制页显示最近段落和流式部分文本，进度持续保存到 `live_transcript.json`；停止时只收尾当前语句，已完成的结果直接复用，仅对队列溢出、引擎失败或进程中断留下的时间缺口补转写，不再整段重转。
+- **云端极简模式**：普通模式首页“云端极简模式”卡片可配置云端地址/设备令牌、测试连接并开启极简模式；极简模式下仅显示开始会议按钮，录音由 `CloudMeetingService` 通过 WebSocket 实时上传，结束后展示云端生成的纪要。
 - **方言/口音与档位**：
   - 旗舰档：Fun-ASR-Nano 全国方言模型（约 265MB），支持吴语、粤语、闽语、客家话、赣语、湘语、晋语 7 大方言及 26 个地区口音（河南、陕西、湖北、四川、重庆、云南、贵州、广东、广西、河北、天津、山东、安徽、南京、江苏、杭州、甘肃、宁夏等）。
   - 中端档：普通话轻量流式模型（约 62MB）、粤语 Wenet CTC（约 117MB）、四川口音兼容 Paraformer（约 78MB，非专门四川话声学模型）。
@@ -60,10 +73,12 @@ app/src/main/java/com/yyh/aimeeting/
 ├── MainActivity.kt              # 主页 / 会话 / 详情路由 + 通知跳转
 ├── asr/                         # sherpa-onnx 模型下载、校验、流式引擎
 ├── agent/OpenAiClient.kt        # OpenAI 兼容客户端（complete/listModels/testConnection）
-├── data/                        # DataStore：档位与会议 AI 配置
+├── cloud/                       # 云端极简模式：WebSocket 服务、状态总线、通知
+├── data/                        # DataStore：档位、会议 AI 与云端配置
 ├── debug/                       # AppLog / CrashHandler
 ├── meeting/                     # 录音、实时转写、分离、转写、纪要、仓库、前台服务
-└── ui/meeting/                  # 会议主页/控制页/详情页、Markdown 预览
+└── ui/meeting/                  # 会议主页/控制页/详情页、极简模式、Markdown 预览
+cloud/                           # Docker 云端服务（FastAPI + SQLite + 管理后台）
 ```
 
 ## 已知限制

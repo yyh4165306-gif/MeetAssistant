@@ -23,7 +23,8 @@
   - 四川话在旗舰/中端档均默认使用更快的 Paraformer 口音兼容模型；详情页“用旗舰模型重新转写”仍可显式使用 Fun-ASR-Nano 对比。
   - `MeetingModelKind` 与 `MeetingDialect` 分离，`MeetingMeta.modelKind` 持久化；默认按 RAM 自动选旗舰/中端，可手动切换并存 DataStore。
 - **纪要/详情**：`MeetingSummaryService` 用会议 AI 配置生成 Markdown；`MeetingDetailScreen` 支持 Markdown 预览、转写、重命名说话人、重新生成、旗舰模型重新转写、删除音频/会议。
-- 现有 143 个 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建并配置签名 Secrets（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release）。
+- **云端极简模式**：`cloud/` 为 Docker 云端服务（FastAPI + SQLite + sherpa-onnx 本地模型 + DeepSeek/Ollama 千问 7B 总结 + `/admin/` 管理后台）。手机首页“云端极简模式”卡片配置服务地址/设备令牌并切换极简模式；开启后仅显示“开始会议”按钮，`CloudMeetingService` 通过 WebSocket 上传 16kHz PCM，云端实时转写、保存 WAV、生成纪要，管理后台查看每次会议摘要/转写/录音。
+- 现有 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建并配置签名 Secrets（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release）。
 
 ## 真机状态与待办
 1. **新仓库与 CI**：新仓库已创建为 `https://github.com/yyh4165306-gif/MeetAssistant`，独立签名密钥在 `.secrets/release.keystore`（不提交，需提醒用户备份），4 个 Actions Secrets 已配置，固定下载链接为 `https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk`；后续确认 CI 构建成功并下载校验签名即可，不要复用 AI Phone 的仓库和密钥。

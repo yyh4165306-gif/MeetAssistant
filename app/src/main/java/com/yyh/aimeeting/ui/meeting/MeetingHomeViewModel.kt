@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 /** True while an ASR model is downloading, verifying or extracting. */
 fun AsrModelStatus.isBusyPhase(): Boolean =
@@ -41,6 +44,13 @@ data class MeetingAiConfig(
     val baseUrl: String = AppSettings.DEFAULT_MEETING_AI_BASE_URL,
     val apiKey: String = AppSettings.DEFAULT_MEETING_AI_API_KEY,
     val model: String = AppSettings.DEFAULT_MEETING_AI_MODEL,
+)
+
+/** Cloud minimal-mode configuration. */
+data class CloudConfig(
+    val minimalMode: Boolean = false,
+    val baseUrl: String = AppSettings.DEFAULT_CLOUD_BASE_URL,
+    val token: String = AppSettings.DEFAULT_CLOUD_TOKEN,
 )
 
 /**
@@ -85,6 +95,23 @@ class MeetingHomeViewModel(application: Application) : AndroidViewModel(applicat
             started = SharingStarted.Eagerly,
             initialValue = MeetingAiConfig(),
         )
+
+    val cloudConfig: StateFlow<CloudConfig> = settingsRepository.settings
+        .map { settings ->
+            CloudConfig(
+                minimalMode = settings.meetingMinimalMode,
+                baseUrl = settings.meetingCloudBaseUrl,
+                token = settings.meetingCloudToken,
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = CloudConfig(),
+        )
+
+    private val _cloudMessage = MutableStateFlow<String?>(null)
+    val cloudMessage: StateFlow<String?> = _cloudMessage.asStateFlow()
 
     private val openAiClient = OpenAiClient(logger = { message -> AppLog.d(TAG_AI, message) })
 
@@ -235,6 +262,60 @@ class MeetingHomeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun consumeAiMessage() {
         _aiMessage.value = null
+    }
+
+    fun setMinimalMode(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.setMeetingMinimalMode(enabled) }
+                .onFailure { AppLog.w(TAG, "保存极简模式失败: ${it.message}") }
+        }
+    }
+
+    fun saveCloudConfig(baseUrl: String, token: String) {
+        viewModelScope.launch {
+            val normalized = baseUrl.trim().trimEnd('/')
+            runCatching {
+                settingsRepository.saveMeetingCloudConfig(normalized, token)
+            }.onSuccess {
+                _cloudMessage.value = "云端配置已保存"
+            }.onFailure {
+                _cloudMessage.value = "保存失败：${it.message ?: "未知错误"}"
+            }
+        }
+    }
+
+    fun testCloudConnection(baseUrl: String) {
+        viewModelScope.launch {
+            val normalized = baseUrl.trim().trimEnd('/')
+            if (normalized.isBlank()) {
+                _cloudMessage.value = "请先填写云端服务地址"
+                return@launch
+            }
+            _cloudMessage.value = "正在测试连接…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = OkHttpClient.Builder()
+                        .connectTimeout(8, TimeUnit.SECONDS)
+                        .readTimeout(8, TimeUnit.SECONDS)
+                        .build()
+                    val request = Request.Builder().url("$normalized/health").get().build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            "连接失败：HTTP ${response.code}"
+                        } else {
+                            "连接成功：云端服务可用"
+                        }
+                    }
+                }.getOrElse { error ->
+                    "连接失败：${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+            _cloudMessage.value = result
+        }
+    }
+
+    fun consumeCloudMessage() {
+        _cloudMessage.value = null
     }
 
     fun downloadDiarization() {

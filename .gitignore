@@ -22,3 +22,11 @@ captures/
 *.aab
 *.ap_
 *.dex
+
+# Cloud service runtime data and models
+cloud/data/
+cloud/models/
+cloud/.env
+cloud/**/__pycache__/
+cloud/**/*.pyc
+cloud/.pytest_cache/

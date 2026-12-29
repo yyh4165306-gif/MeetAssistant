@@ -1,0 +1,38 @@
+services:
+  meeting-cloud:
+    build: .
+    container_name: meeting-cloud
+    restart: unless-stopped
+    ports:
+      - "8080:8000"
+    env_file:
+      - .env
+    environment:
+      MEETING_DATA_DIR: /data
+      MEETING_MODELS_DIR: /models
+    volumes:
+      - ./data:/data
+      - ./models:/models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # 可选：本地离线总结模型（千问 7B）。启动方式：
+  #   docker compose --profile local-llm up -d
+  #   docker compose exec ollama ollama pull qwen2.5:7b
+  # 并在 .env 设置：
+  #   SUMMARY_PROVIDER=ollama
+  #   SUMMARY_BASE_URL=http://ollama:11434/v1
+  #   SUMMARY_API_KEY=ollama
+  #   SUMMARY_MODEL=qwen2.5:7b
+  ollama:
+    image: ollama/ollama:latest
+    container_name: meeting-ollama
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  ollama:

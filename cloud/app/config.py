@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path = Path("/data")
+    models_dir: Path = Path("/models")
+    admin_token: str = "change-me"
+    device_token: str = ""
+
+    # summary provider: deepseek | ollama | openai | none
+    summary_provider: str = "deepseek"
+    summary_base_url: str = "https://api.deepseek.com/v1"
+    summary_api_key: str = ""
+    summary_model: str = "deepseek-chat"
+    summary_max_chars: int = 24000
+    summary_timeout_seconds: float = 180.0
+
+    # ASR: auto | sense-voice | paraformer | cantonese | streaming-zipformer | funasr-nano | mock | none
+    asr_provider: str = "auto"
+    asr_num_threads: int = 4
+    asr_max_chunk_ms: int = 6000
+    asr_silence_ms: int = 800
+    asr_final_repass: bool = False
+    # Models used by auto routing once the language is known.
+    asr_zh_model: str = "sense-voice"
+    asr_yue_model: str = "cantonese"
+    asr_default_model: str = "sense-voice"
+    asr_mock_text: str = "模拟转写：云端已收到音频"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "meetings.db"
+
+    @property
+    def audio_dir(self) -> Path:
+        return self.data_dir / "audio"
+
+
+def load_settings() -> Settings:
+    data_dir = Path(os.getenv("MEETING_DATA_DIR", "/data"))
+    models_dir = Path(os.getenv("MEETING_MODELS_DIR", "/models"))
+    return Settings(
+        data_dir=data_dir,
+        models_dir=models_dir,
+        admin_token=os.getenv("ADMIN_TOKEN", "change-me"),
+        device_token=os.getenv("DEVICE_TOKEN", ""),
+        summary_provider=os.getenv("SUMMARY_PROVIDER", "deepseek").strip().lower(),
+        summary_base_url=os.getenv("SUMMARY_BASE_URL", "https://api.deepseek.com/v1"),
+        summary_api_key=os.getenv("SUMMARY_API_KEY", ""),
+        summary_model=os.getenv("SUMMARY_MODEL", "deepseek-chat"),
+        summary_max_chars=_env_int("SUMMARY_MAX_CHARS", 24000),
+        summary_timeout_seconds=float(os.getenv("SUMMARY_TIMEOUT_SECONDS", "180")),
+        asr_provider=os.getenv("ASR_PROVIDER", "auto").strip().lower(),
+        asr_num_threads=_env_int("ASR_NUM_THREADS", 4),
+        asr_max_chunk_ms=_env_int("ASR_MAX_CHUNK_MS", 6000),
+        asr_silence_ms=_env_int("ASR_SILENCE_MS", 800),
+        asr_final_repass=_env_bool("ASR_FINAL_REPASS", False),
+        asr_zh_model=os.getenv("ASR_ZH_MODEL", "sense-voice").strip().lower(),
+        asr_yue_model=os.getenv("ASR_YUE_MODEL", "cantonese").strip().lower(),
+        asr_default_model=os.getenv("ASR_DEFAULT_MODEL", "sense-voice").strip().lower(),
+        asr_mock_text=os.getenv("ASR_MOCK_TEXT", "模拟转写：云端已收到音频"),
+    )

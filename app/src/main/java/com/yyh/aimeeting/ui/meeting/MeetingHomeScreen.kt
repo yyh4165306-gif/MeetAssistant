@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -89,6 +90,16 @@ fun MeetingHomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val cloudConfig by viewModel.cloudConfig.collectAsStateWithLifecycle()
+    if (cloudConfig.minimalMode) {
+        MinimalCloudScreen(
+            config = cloudConfig,
+            snackbarHostState = snackbarHostState,
+            onExitMinimal = { viewModel.setMinimalMode(false) },
+        )
+        return
+    }
+
     val session by viewModel.session.collectAsStateWithLifecycle()
     val meetings by viewModel.meetings.collectAsStateWithLifecycle()
     val diarization by viewModel.diarizationStatus.collectAsStateWithLifecycle()
@@ -97,16 +108,26 @@ fun MeetingHomeScreen(
     val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val aiMessage by viewModel.aiMessage.collectAsStateWithLifecycle()
+    val cloudMessage by viewModel.cloudMessage.collectAsStateWithLifecycle()
 
     var aiBaseUrl by rememberSaveable { mutableStateOf("") }
     var aiApiKey by rememberSaveable { mutableStateOf("") }
     var aiModel by rememberSaveable { mutableStateOf("") }
     var aiFieldsEdited by rememberSaveable { mutableStateOf(false) }
+    var cloudBaseUrl by rememberSaveable { mutableStateOf("") }
+    var cloudToken by rememberSaveable { mutableStateOf("") }
+    var cloudFieldsEdited by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(aiConfig) {
         if (!aiFieldsEdited) {
             aiBaseUrl = aiConfig.baseUrl
             aiApiKey = aiConfig.apiKey
             aiModel = aiConfig.model
+        }
+    }
+    LaunchedEffect(cloudConfig) {
+        if (!cloudFieldsEdited) {
+            cloudBaseUrl = cloudConfig.baseUrl
+            cloudToken = cloudConfig.token
         }
     }
 
@@ -367,6 +388,81 @@ fun MeetingHomeScreen(
                 onVerify = viewModel::verifyDiarization,
                 onDelete = viewModel::deleteDiarization,
             )
+
+            MeetingSectionCard(title = "云端极简模式") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "开启极简模式",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "极简模式只保留开始会议按钮；录音会实时发送到云端服务，由云端完成转写、存储和纪要生成。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = cloudConfig.minimalMode,
+                        onCheckedChange = { enabled -> viewModel.setMinimalMode(enabled) },
+                    )
+                }
+                OutlinedTextField(
+                    value = cloudBaseUrl,
+                    onValueChange = {
+                        cloudBaseUrl = it
+                        cloudFieldsEdited = true
+                    },
+                    label = { Text("云端服务地址（如 http://192.168.1.23:8080）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = cloudToken,
+                    onValueChange = {
+                        cloudToken = it
+                        cloudFieldsEdited = true
+                    },
+                    label = { Text("设备令牌（DEVICE_TOKEN，可留空）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.saveCloudConfig(cloudBaseUrl, cloudToken)
+                            cloudFieldsEdited = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("保存云端配置")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.testCloudConnection(cloudBaseUrl) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("测试连接")
+                    }
+                }
+                cloudMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (message.startsWith("连接失败")) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
 
             MeetingSectionCard(title = "会议分析 AI（OpenAI 兼容）") {
                 var modelMenuExpanded by remember { mutableStateOf(false) }
