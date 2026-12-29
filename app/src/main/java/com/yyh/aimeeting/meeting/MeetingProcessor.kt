@@ -289,10 +289,15 @@ class MeetingProcessor(
             }
             LiveTranscriptAligner.align(liveSegments + fallbackSegments, diarization.turns)
         } else {
-            if (missingRanges.isEmpty()) {
-                AppLog.i(TAG, "实时转写覆盖完整且无语音内容 id=$meetingId")
-            } else {
-                AppLog.i(TAG, "实时转写结果为空，执行完整会后转写 id=$meetingId")
+            when {
+                missingRanges.isEmpty() ->
+                    AppLog.i(TAG, "实时转写覆盖完整且无语音内容 id=$meetingId")
+
+                effectiveLive == null ->
+                    AppLog.i(TAG, "无实时转写结果，执行完整会后转写 id=$meetingId")
+
+                else ->
+                    AppLog.i(TAG, "补转写缺失音频未识别到内容 id=$meetingId")
             }
             TranscriptionResult(emptyList(), emptyList())
         }

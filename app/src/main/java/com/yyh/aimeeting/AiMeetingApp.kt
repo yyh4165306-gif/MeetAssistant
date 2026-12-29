@@ -2,6 +2,7 @@ package com.yyh.aimeeting
 
 import android.app.Application
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import com.yyh.aimeeting.agent.OpenAiClient
 import com.yyh.aimeeting.asr.AsrModelManager
 import com.yyh.aimeeting.data.SettingsRepository
@@ -9,6 +10,7 @@ import com.yyh.aimeeting.debug.AppLog
 import com.yyh.aimeeting.debug.CrashHandler
 import com.yyh.aimeeting.meeting.DiarizationModelManager
 import com.yyh.aimeeting.meeting.MeetingModelRegistry
+import com.yyh.aimeeting.meeting.MeetingNotification
 import com.yyh.aimeeting.meeting.MeetingProcessor
 import com.yyh.aimeeting.meeting.MeetingRepository
 import com.yyh.aimeeting.meeting.MeetingSummaryService
@@ -71,7 +73,17 @@ class AiMeetingApp : Application() {
                 "${Build.MANUFACTURER} ${Build.MODEL} | " +
                 "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
         )
+        // A process killed during a meeting can leave an ongoing foreground notification behind.
+        // onCreate only runs on a fresh process, so any such notification is stale; a live service
+        // posts its own notification again from startForeground.
+        clearMeetingNotification()
         recoverInterruptedMeetings()
+    }
+
+    private fun clearMeetingNotification() {
+        runCatching {
+            NotificationManagerCompat.from(this).cancel(MeetingNotification.NOTIFICATION_ID)
+        }
     }
 
     /**
@@ -94,6 +106,7 @@ class AiMeetingApp : Application() {
                     .onFailure {
                         AppLog.e("MeetingRecovery", "恢复会议失败 id=${meta.id}: ${it.message}", it)
                     }
+                clearMeetingNotification()
             }
         }
     }
