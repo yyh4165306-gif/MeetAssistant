@@ -123,6 +123,9 @@ enum class MeetingDialect(
 
     fun modelKindFor(tier: MeetingDeviceTier): MeetingModelKind? = when {
         this == SENSE_VOICE -> MeetingModelKind.SENSE_VOICE
+        // 四川话默认使用更快的中文 Paraformer 口音兼容模型；旗舰档也可在会议详情页显式用
+        // Fun-ASR-Nano 重新转写对比。
+        this == SICHUAN -> MeetingModelKind.SICHUAN
         tier == MeetingDeviceTier.FLAGSHIP -> flagshipModel
         else -> midrangeModel
     }

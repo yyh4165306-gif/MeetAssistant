@@ -23,6 +23,10 @@ class MeetingModelsTest {
             MeetingDialect.SICHUAN.modelKindFor(MeetingDeviceTier.MIDRANGE),
         )
         assertEquals(
+            MeetingModelKind.SICHUAN,
+            MeetingDialect.SICHUAN.modelKindFor(MeetingDeviceTier.FLAGSHIP),
+        )
+        assertEquals(
             MeetingModelKind.CANTONESE,
             MeetingDialect.CANTONESE.modelKindFor(MeetingDeviceTier.MIDRANGE),
         )
@@ -54,8 +58,8 @@ class MeetingModelsTest {
             MeetingDialect.XIANG,
             MeetingDialect.JIN,
             MeetingDialect.HENAN,
-            MeetingDialect.SICHUAN,
         )))
+        assertFalse(flagship.contains(MeetingDialect.SICHUAN))
         val midrange = MeetingModelRegistry.supportedDialects(MeetingDeviceTier.MIDRANGE)
         assertEquals(
             listOf(MeetingDialect.MANDARIN, MeetingDialect.CANTONESE, MeetingDialect.SICHUAN),

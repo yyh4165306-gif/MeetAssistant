@@ -20,6 +20,7 @@
 - **模型/档位**：
   - 旗舰档 Fun-ASR-Nano（`sherpa-onnx-sense-voice-funasr-nano-int8-2025-12-17`，265MB，7 大方言 + 26 地区口音）。
   - 中端档普通话 62MB、粤语 117MB、四川口音兼容 Paraformer 78MB（非专门四川话模型）。
+  - 四川话在旗舰/中端档均默认使用更快的 Paraformer 口音兼容模型；详情页“用旗舰模型重新转写”仍可显式使用 Fun-ASR-Nano 对比。
   - `MeetingModelKind` 与 `MeetingDialect` 分离，`MeetingMeta.modelKind` 持久化；默认按 RAM 自动选旗舰/中端，可手动切换并存 DataStore。
 - **纪要/详情**：`MeetingSummaryService` 用会议 AI 配置生成 Markdown；`MeetingDetailScreen` 支持 Markdown 预览、转写、重命名说话人、重新生成、旗舰模型重新转写、删除音频/会议。
 - 现有 143 个 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建并配置签名 Secrets（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release）。

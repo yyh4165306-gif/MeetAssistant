@@ -112,12 +112,17 @@ fun MeetingHomeScreen(
 
     val deviceTier by viewModel.deviceTier.collectAsStateWithLifecycle()
     var dialectName by rememberSaveable { mutableStateOf(MeetingDialect.MANDARIN.name) }
+    var sichuanUseFlagship by rememberSaveable { mutableStateOf(false) }
     val dialect = remember(dialectName) {
         runCatching { MeetingDialect.valueOf(dialectName) }
             .getOrDefault(MeetingDialect.MANDARIN)
     }
-    val selectedModelKind = remember(dialect, deviceTier) {
-        MeetingModelRegistry.modelKindFor(dialect, deviceTier)
+    val selectedModelKind = remember(dialect, deviceTier, sichuanUseFlagship) {
+        if (dialect == MeetingDialect.SICHUAN && sichuanUseFlagship) {
+            MeetingModelKind.FUNASR_NANO
+        } else {
+            MeetingModelRegistry.modelKindFor(dialect, deviceTier)
+        }
     }
     val modelStatus: AsrModelStatus? = if (selectedModelKind != null) {
         val flow = remember(selectedModelKind) { viewModel.modelStatus(selectedModelKind) }
@@ -290,7 +295,7 @@ fun MeetingHomeScreen(
                     Text(
                         text = "旗舰档使用 Fun-ASR-Nano：支持吴语、粤语、闽语、客家话、赣语、湘语、" +
                             "晋语 7 大方言，并覆盖河南、陕西、湖北、四川、重庆、云南、贵州、" +
-                            "广东、广西等 26 个地区口音。",
+                            "广东、广西等 26 个地区口音。四川话默认使用更快的四川口音兼容模型。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -302,15 +307,28 @@ fun MeetingHomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (dialect == MeetingDialect.SICHUAN &&
-                    selectedModelKind == MeetingModelKind.SICHUAN
-                ) {
+                if (dialect == MeetingDialect.SICHUAN) {
                     Text(
-                        text = "四川口音在中端档使用中文 Paraformer 兼容模型，不是专门的四川话模型；" +
-                            "需要更好的方言识别请切换到旗舰档 Fun-ASR-Nano。",
+                        text = "四川话默认使用更快的中文 Paraformer 口音兼容模型（非专门的四川话声学模型）；" +
+                            "也可以手动选择旗舰 Fun-ASR-Nano 对比。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = !sichuanUseFlagship,
+                            onClick = { sichuanUseFlagship = false },
+                            label = { Text("口音兼容 Paraformer（快）") },
+                        )
+                        FilterChip(
+                            selected = sichuanUseFlagship,
+                            onClick = { sichuanUseFlagship = true },
+                            label = { Text("旗舰 Fun-ASR-Nano") },
+                        )
+                    }
                 }
             }
 
@@ -940,8 +958,8 @@ private fun modelDescription(kind: MeetingModelKind): String = when (kind) {
             "覆盖 26 个地区口音，针对远场/噪声会议优化；下载约 265MB，建议 8GB+ 内存。"
 
     MeetingModelKind.SICHUAN ->
-        "中端档四川口音兼容：中文 Paraformer 通用模型，对四川口音普通话效果较好，" +
-            "不是专门的四川话声学模型；需要更强的方言能力请切到旗舰档。"
+        "四川口音兼容：中文 Paraformer 通用模型，速度较快，对四川口音普通话效果较好，" +
+            "不是专门的四川话声学模型；会议详情页可用旗舰 Fun-ASR-Nano 重新转写对比。"
 
     MeetingModelKind.CANTONESE -> "中端档粤语轻量模型（Wenet CTC，离线）。"
     MeetingModelKind.MANDARIN -> "中端档普通话轻量流式模型。"
