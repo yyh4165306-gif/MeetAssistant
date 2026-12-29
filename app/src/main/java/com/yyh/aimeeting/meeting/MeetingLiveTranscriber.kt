@@ -28,27 +28,51 @@ import kotlinx.coroutines.withTimeoutOrNull
  * streaming transducer (partial text + endpoint detection); offline models accumulate short
  * utterances (energy-based silence split, max 12 s) and decode each utterance.
  *
- * [finish] drains the queue and returns the complete live transcript so [MeetingProcessor] can
- * skip a second ASR pass after recording stops. If the worker failed or audio was dropped, finish
- * returns an empty list and the processor transparently falls back to full post-processing.
+ * [finish] returns quickly: it stops processing queued audio, flushes only the current utterance and
+ * returns a [LiveTranscriptSnapshot] containing completed segments plus the ranges that were
+ * dropped or left unprocessed. [MeetingProcessor] only re-transcribes those gaps instead of the
+ * whole recording. [onSnapshot] is invoked while recording so the snapshot survives process death.
  */
 class MeetingLiveTranscriber(
     private val modelKind: MeetingModelKind,
     private val modelDir: File,
     private val onState: (LiveTranscriptState) -> Unit = {},
+    private val onSnapshot: (LiveTranscriptSnapshot) -> Unit = {},
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val commands = Channel<Command>(COMMAND_CAPACITY)
+    private val lock = Any()
     private val segments = ArrayList<TranscriptSegment>()
+    private val droppedRanges = ArrayList<AudioRange>()
+
     @Volatile
     private var snapshot: List<TranscriptSegment> = emptyList()
 
     @Volatile
     private var released = false
+
     @Volatile
-    private var droppedAudio = false
+    private var finishRequested = false
+
+    @Volatile
+    private var workerDone = false
+
+    @Volatile
+    private var finishDeferred: CompletableDeferred<LiveTranscriptSnapshot>? = null
+
+    @Volatile
     private var fatalError: String? = null
+
+    @Volatile
+    private var processedUntilMs = 0L
+
+    @Volatile
+    private var lastOfferedEndMs = 0L
+
+    @Volatile
+    private var lastNotifiedProcessedMs = 0L
+
     private var paused = false
     private var status = "正在准备实时转写…"
     private var lastPartial = ""
@@ -56,13 +80,30 @@ class MeetingLiveTranscriber(
     private val worker: Job = scope.launch { runWorker() }
 
     /** Called from the recorder capture thread; must not block. */
-    fun offer(samples: ShortArray, startMs: Long) {
-        if (released) return
-        if (commands.trySend(Command.Audio(samples, startMs)).isFailure) {
-            if (!droppedAudio) {
-                AppLog.w(TAG, "实时转写队列已满，停止后将回退到完整转写")
+    fun offer(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long = startMs + samples.size * 1000L / SAMPLE_RATE,
+    ) {
+        if (released || finishRequested) return
+        synchronized(lock) {
+            val previousEnd = lastOfferedEndMs
+            if (startMs > previousEnd + 1L) {
+                // A chunk between previousEnd and startMs was never offered (callback failure or
+                // lost audio); record it so the gap is transcribed after recording.
+                addDroppedRangeLocked(previousEnd, startMs)
             }
-            droppedAudio = true
+            if (endMs > lastOfferedEndMs) lastOfferedEndMs = endMs
+        }
+        if (commands.trySend(Command.Audio(samples, startMs, endMs)).isFailure) {
+            val firstDrop = synchronized(lock) {
+                val wasEmpty = droppedRanges.isEmpty()
+                addDroppedRangeLocked(startMs, endMs)
+                wasEmpty
+            }
+            if (firstDrop) {
+                AppLog.w(TAG, "实时转写队列已满，记录缺口 ${startMs}ms-${endMs}ms，停止后仅补转写缺口")
+            }
         }
     }
 
@@ -74,14 +115,28 @@ class MeetingLiveTranscriber(
         if (!released) commands.trySend(Command.Resume)
     }
 
-    /** Flushes the last partial segment and returns the live transcript (empty on failure). */
-    suspend fun finish(): List<TranscriptSegment> {
-        if (released) return emptyList()
-        val deferred = CompletableDeferred<List<TranscriptSegment>>()
-        if (commands.trySend(Command.Finish(deferred)).isFailure) return emptyList()
+    /**
+     * Stops waiting for queued audio, flushes the current utterance and returns completed segments
+     * plus missing ranges. Never returns null; on timeout the already completed segments are
+     * returned so [MeetingProcessor] can finish the remaining tail.
+     */
+    suspend fun finish(): LiveTranscriptSnapshot {
+        if (released || workerDone) return currentSnapshot(complete = false)
+        val deferred = synchronized(lock) {
+            finishDeferred ?: CompletableDeferred<LiveTranscriptSnapshot>().also {
+                finishDeferred = it
+            }
+        }
+        finishRequested = true
+        // Wake the worker if it is blocked on an empty channel. If the channel is full the worker
+        // will see finishRequested after its current command without needing this sentinel.
+        commands.trySend(Command.Finish(deferred))
         return withTimeoutOrNull(FINISH_TIMEOUT_MS) { deferred.await() } ?: run {
-            AppLog.w(TAG, "实时转写收尾超时，回退到完整转写")
-            emptyList()
+            AppLog.w(
+                TAG,
+                "实时转写收尾超时，使用已完成 ${snapshot.size} 段，剩余音频交由会后补转写",
+            )
+            currentSnapshot(complete = false)
         }
     }
 
@@ -101,10 +156,9 @@ class MeetingLiveTranscriber(
                 createEngine()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                fatalError = error.message ?: error.javaClass.simpleName
-                status = "实时转写不可用，停止后将完整转写"
-                AppLog.e(TAG, "实时转写引擎加载失败: $fatalError", error)
+                recordFatalError(error)
                 publish(partial = "", force = true)
+                notifySnapshot()
                 null
             }
             if (engine != null) {
@@ -113,16 +167,25 @@ class MeetingLiveTranscriber(
             }
             while (true) {
                 val command = commands.receiveCatching().getOrNull() ?: break
+                if (finishRequested) {
+                    val active = engine
+                    engine = null
+                    finishNow(active)
+                    return
+                }
                 when (command) {
                     is Command.Audio -> {
                         val active = engine ?: continue
                         if (paused) continue
+                        val endMs = command.endMs
                         try {
                             val update = active.accept(toFloatArray(command.samples), command.startMs)
+                            recordProcessed(endMs)
                             if (update.segment != null) {
                                 addSegment(update.segment)
                                 lastPartial = ""
                                 publish(partial = "", force = true)
+                                notifySnapshot()
                             } else if (update.partial.isNotEmpty() && update.partial != lastPartial) {
                                 val now = System.nanoTime() / 1_000_000L
                                 if (now - lastPartialPublishAt >= PARTIAL_PUBLISH_INTERVAL_MS) {
@@ -131,6 +194,7 @@ class MeetingLiveTranscriber(
                                     publish(partial = update.partial)
                                 }
                             }
+                            maybeNotifyProgress(endMs)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Throwable) {
@@ -144,6 +208,7 @@ class MeetingLiveTranscriber(
                         paused = true
                         status = "实时转写已暂停"
                         publish(partial = "", force = true)
+                        notifySnapshot()
                     }
 
                     Command.Resume -> {
@@ -153,17 +218,9 @@ class MeetingLiveTranscriber(
                     }
 
                     is Command.Finish -> {
-                        engine?.let { flushEngine(it) }
-                        runCatching { engine?.release() }
+                        val active = engine
                         engine = null
-                        val result = if (fatalError == null && !droppedAudio) snapshot else emptyList()
-                        status = when {
-                            fatalError != null -> "实时转写不可用"
-                            droppedAudio -> "实时转写落后，已使用完整转写"
-                            else -> "实时转写已结束"
-                        }
-                        publish(partial = "", force = true)
-                        command.deferred.complete(result)
+                        finishNow(active)
                         return
                     }
                 }
@@ -171,12 +228,43 @@ class MeetingLiveTranscriber(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
-            fatalError = error.message ?: error.javaClass.simpleName
-            AppLog.e(TAG, "实时转写异常: $fatalError", error)
+            recordFatalError(error)
             publish(partial = "", force = true)
         } finally {
+            workerDone = true
             runCatching { engine?.release() }
+            val pending = synchronized(lock) { finishDeferred }
+            if (pending != null && !pending.isCompleted) {
+                pending.complete(currentSnapshot(complete = false))
+            }
         }
+    }
+
+    private fun finishNow(engine: LiveEngine?) {
+        if (engine != null) {
+            flushEngine(engine)
+            runCatching { engine.release() }
+        }
+        val complete = fatalError == null &&
+            synchronized(lock) { droppedRanges.isEmpty() } &&
+            processedUntilMs >= lastOfferedEndMs
+        status = when {
+            fatalError != null -> "实时转写不可用"
+            !complete -> "实时转写已结束，剩余音频将补转写"
+            else -> "实时转写已结束"
+        }
+        val result = currentSnapshot(complete = complete)
+        publish(partial = "", force = true)
+        notifySnapshot(result)
+        val pending = synchronized(lock) { finishDeferred }
+        pending?.complete(result)
+        val missingMs = result.missingRanges.sumOf { it.durationMs }
+        AppLog.i(
+            TAG,
+            "实时转写结束 segments=${result.segments.size} processed=${result.processedUntilMs}ms " +
+                "offered=${result.lastOfferedEndMs}ms missingRanges=${result.missingRanges.size} " +
+                "missing=${missingMs}ms complete=$complete",
+        )
     }
 
     private fun flushEngine(engine: LiveEngine) {
@@ -185,17 +273,24 @@ class MeetingLiveTranscriber(
             if (segment != null) addSegment(segment)
             lastPartial = ""
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             failEngine(engine, error)
         }
     }
 
     private fun failEngine(engine: LiveEngine, error: Throwable) {
         if (error is CancellationException) throw error
-        fatalError = error.message ?: error.javaClass.simpleName
-        status = "实时转写失败，停止后将完整转写"
-        AppLog.e(TAG, "实时转写引擎失败: $fatalError", error)
+        recordFatalError(error)
         runCatching { engine.release() }
         publish(partial = "", force = true)
+        notifySnapshot()
+    }
+
+    private fun recordFatalError(error: Throwable) {
+        val message = error.message ?: error.javaClass.simpleName
+        fatalError = message
+        status = "实时转写不可用，停止后将补转写剩余音频"
+        AppLog.e(TAG, "实时转写引擎失败: $message", error)
     }
 
     private fun addSegment(segment: TranscriptSegment) {
@@ -206,6 +301,45 @@ class MeetingLiveTranscriber(
         )
         segments += stored
         snapshot = segments.toList()
+    }
+
+    private fun recordProcessed(endMs: Long) {
+        if (endMs > processedUntilMs) processedUntilMs = endMs
+    }
+
+    private fun maybeNotifyProgress(endMs: Long) {
+        if (endMs - lastNotifiedProcessedMs >= SNAPSHOT_INTERVAL_MS) {
+            lastNotifiedProcessedMs = endMs
+            notifySnapshot()
+        }
+    }
+
+    private fun addDroppedRangeLocked(startMs: Long, endMs: Long) {
+        if (endMs <= startMs) return
+        val last = droppedRanges.lastOrNull()
+        if (last != null && startMs <= last.endMs) {
+            if (endMs > last.endMs) {
+                droppedRanges[droppedRanges.lastIndex] = last.copy(endMs = endMs)
+            }
+        } else {
+            droppedRanges += AudioRange(startMs, endMs)
+        }
+    }
+
+    private fun currentSnapshot(complete: Boolean): LiveTranscriptSnapshot {
+        val missing = synchronized(lock) { droppedRanges.toList() }
+        return LiveTranscriptSnapshot(
+            segments = snapshot,
+            missingRanges = missing,
+            processedUntilMs = processedUntilMs,
+            lastOfferedEndMs = lastOfferedEndMs,
+            complete = complete,
+            error = fatalError,
+        )
+    }
+
+    private fun notifySnapshot(result: LiveTranscriptSnapshot = currentSnapshot(complete = false)) {
+        runCatching { onSnapshot(result) }
     }
 
     private fun publish(partial: String, force: Boolean = false) {
@@ -220,17 +354,20 @@ class MeetingLiveTranscriber(
 
     private fun createEngine(): LiveEngine = when (modelKind) {
         MeetingModelKind.MANDARIN -> StreamingLiveEngine(modelDir)
-        else -> OfflineLiveEngine(modelKind, modelDir)
+        else -> OfflineLiveEngine(modelKind, modelDir, offlineThreads())
     }
+
+    private fun offlineThreads(): Int =
+        (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, MAX_OFFLINE_THREADS)
 
     private fun toFloatArray(samples: ShortArray): FloatArray =
         FloatArray(samples.size) { index -> samples[index] / 32768f }
 
     private sealed interface Command {
-        class Audio(val samples: ShortArray, val startMs: Long) : Command
+        class Audio(val samples: ShortArray, val startMs: Long, val endMs: Long) : Command
         data object Pause : Command
         data object Resume : Command
-        class Finish(val deferred: CompletableDeferred<List<TranscriptSegment>>) : Command
+        class Finish(val deferred: CompletableDeferred<LiveTranscriptSnapshot>) : Command
     }
 
     private data class LiveUpdate(
@@ -249,9 +386,10 @@ class MeetingLiveTranscriber(
         private val engine = SherpaOnlineAsrEngine.load(modelDir, numThreads = NUM_THREADS)
         private var segmentStartMs: Long? = null
         private var segmentEndMs: Long = 0L
+        private var released = false
 
         override fun accept(samples: FloatArray, startMs: Long): LiveUpdate {
-            if (samples.isEmpty()) return LiveUpdate()
+            if (released || samples.isEmpty()) return LiveUpdate()
             val start = segmentStartMs ?: startMs.also { segmentStartMs = it }
             segmentEndMs = startMs + samples.size * 1000L / SAMPLE_RATE
             engine.accept(samples)
@@ -272,6 +410,7 @@ class MeetingLiveTranscriber(
         }
 
         override fun flush(): TranscriptSegment? {
+            if (released) return null
             val start = segmentStartMs ?: return null
             val end = segmentEndMs
             val text = AsrTextNormalizer.normalize(engine.finish(), MAX_TEXT_LENGTH)
@@ -281,6 +420,8 @@ class MeetingLiveTranscriber(
         }
 
         override fun release() {
+            if (released) return
+            released = true
             engine.release()
         }
     }
@@ -292,13 +433,14 @@ class MeetingLiveTranscriber(
     private class OfflineLiveEngine(
         modelKind: MeetingModelKind,
         modelDir: File,
+        numThreads: Int,
     ) : LiveEngine {
         private val recognizer = OfflineRecognizer(
             null,
             MeetingTranscriber().buildOfflineRecognizerConfig(
                 modelKind,
                 modelDir,
-                numThreads = NUM_THREADS,
+                numThreads = numThreads,
             ),
         )
         private val chunks = ArrayList<FloatArray>()
@@ -306,10 +448,12 @@ class MeetingLiveTranscriber(
         private var pendingStartMs = 0L
         private var pendingEndMs = 0L
         private var pendingPeak = 0f
+        private var pendingSumSquares = 0.0
         private var silenceMs = 0L
+        private var released = false
 
         override fun accept(samples: FloatArray, startMs: Long): LiveUpdate {
-            if (samples.isEmpty()) return LiveUpdate()
+            if (released || samples.isEmpty()) return LiveUpdate()
             if (chunks.isEmpty()) pendingStartMs = startMs
             chunks += samples
             pendingSamples += samples.size
@@ -322,6 +466,7 @@ class MeetingLiveTranscriber(
                 sumSquares += sample * sample
             }
             pendingPeak = max(pendingPeak, peak)
+            pendingSumSquares += sumSquares
             val durationMs = samples.size * 1000L / SAMPLE_RATE
             val rms = sqrt(sumSquares / samples.size)
             if (rms < SILENCE_RMS) silenceMs += durationMs else silenceMs = 0L
@@ -335,13 +480,17 @@ class MeetingLiveTranscriber(
             }
         }
 
-        override fun flush(): TranscriptSegment? = decodePending()
+        override fun flush(): TranscriptSegment? {
+            if (released) return null
+            return decodePending()
+        }
 
         private fun decodePending(): TranscriptSegment? {
             if (pendingSamples <= 0) return null
             val start = pendingStartMs
             val end = pendingEndMs
             val peak = pendingPeak
+            val rms = sqrt(pendingSumSquares / pendingSamples)
             val data = if (chunks.size == 1) {
                 chunks[0]
             } else {
@@ -357,16 +506,16 @@ class MeetingLiveTranscriber(
             pendingSamples = 0
             pendingEndMs = 0L
             pendingPeak = 0f
+            pendingSumSquares = 0.0
             silenceMs = 0L
-            if (peak < SILENCE_PEAK) return null
+            if (peak < SILENCE_PEAK || rms < MIN_DECODE_RMS) return null
             val stream = recognizer.createStream()
             return try {
                 stream.acceptWaveform(data, SAMPLE_RATE)
                 recognizer.decode(stream)
-                val text = AsrTextNormalizer.normalize(
-                    recognizer.getResult(stream).text,
-                    MAX_TEXT_LENGTH,
-                )
+                val raw = recognizer.getResult(stream).text
+                if (AsrTextNormalizer.isNoSpeech(raw)) return null
+                val text = AsrTextNormalizer.normalize(raw, MAX_TEXT_LENGTH)
                 if (text.isBlank()) null else transcriptSegment(start, end, text)
             } finally {
                 runCatching { stream.release() }
@@ -374,6 +523,8 @@ class MeetingLiveTranscriber(
         }
 
         override fun release() {
+            if (released) return
+            released = true
             recognizer.release()
         }
     }
@@ -382,15 +533,18 @@ class MeetingLiveTranscriber(
         const val TAG = "MeetingLive"
         const val SAMPLE_RATE = WavFileWriter.SAMPLE_RATE
         const val NUM_THREADS = 4
+        const val MAX_OFFLINE_THREADS = 6
         const val MAX_TEXT_LENGTH = 4_000
         const val COMMAND_CAPACITY = 512
-        const val FINISH_TIMEOUT_MS = 120_000L
+        const val FINISH_TIMEOUT_MS = 20_000L
+        const val SNAPSHOT_INTERVAL_MS = 10_000L
         const val PARTIAL_PUBLISH_INTERVAL_MS = 300L
         const val MAX_STREAMING_SEGMENT_MS = 15_000L
         const val MAX_OFFLINE_SEGMENT_MS = 12_000L
         const val MIN_SEGMENT_MS = 1_000L
         const val SILENCE_HOLD_MS = 800L
         const val SILENCE_RMS = 0.002f
+        const val MIN_DECODE_RMS = 0.0025f
         const val SILENCE_PEAK = 0.001f
 
         fun transcriptSegment(startMs: Long, endMs: Long, text: String): TranscriptSegment =

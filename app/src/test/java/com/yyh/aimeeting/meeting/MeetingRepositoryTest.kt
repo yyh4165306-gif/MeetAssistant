@@ -115,6 +115,37 @@ class MeetingRepositoryTest {
     }
 
     @Test
+    fun `live snapshot roundtrips and deletes without touching meta`() {
+        val meta = repository.createMeeting(MeetingDialect.MANDARIN, "会议")
+        val snapshot = LiveTranscriptSnapshot(
+            segments = listOf(
+                TranscriptSegment("live_0", 0L, 1_000L, "实时段落", source = "live_asr"),
+            ),
+            missingRanges = listOf(AudioRange(2_000L, 3_000L)),
+            processedUntilMs = 5_000L,
+            lastOfferedEndMs = 6_000L,
+            complete = false,
+            error = "timeout",
+        )
+
+        assertTrue(repository.saveLiveSnapshot(meta.id, snapshot))
+        assertEquals(snapshot, repository.loadLiveSnapshot(meta.id))
+        assertEquals(meta, repository.loadMeta(meta.id))
+
+        assertTrue(repository.deleteLiveSnapshot(meta.id))
+        assertNull(repository.loadLiveSnapshot(meta.id))
+        assertFalse(repository.saveLiveSnapshot("missing-meeting", snapshot))
+        assertFalse(repository.saveLiveSnapshot("../escape", snapshot))
+    }
+
+    @Test
+    fun `corrupt live snapshot returns null`() {
+        val meta = repository.createMeeting(MeetingDialect.MANDARIN, "会议")
+        File(root, "${meta.id}/${MeetingRepository.LIVE_TRANSCRIPT_FILE}").writeText("{bad")
+        assertNull(repository.loadLiveSnapshot(meta.id))
+    }
+
+    @Test
     fun `renameSpeaker updates transcript and meta`() {
         val meta = repository.createMeeting(MeetingDialect.MANDARIN, "会议")
         repository.saveTranscript(

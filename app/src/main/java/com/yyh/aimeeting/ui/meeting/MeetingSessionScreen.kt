@@ -226,9 +226,8 @@ fun MeetingSessionScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "录音已保存，麦克风与通知已释放。" +
-                                        "实时转写结果会直接用于说话人分离和纪要生成；" +
-                                        "完成后会自动打开会议详情。",
+                                    text = "实时转写结果已保存并直接用于整理；" +
+                                        "正在区分说话人并生成纪要，完成后会自动打开会议详情。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -474,7 +473,7 @@ private fun SessionHeaderCard(session: MeetingSessionState) {
                     MeetingPhase.RECORDING -> "正在录音，返回或锁屏不会停止录音"
                     MeetingPhase.PAUSED -> "麦克风已释放，点击继续恢复录音"
                     MeetingPhase.PREPARING -> "准备中"
-                    MeetingPhase.FINALIZING -> "正在转写并生成纪要"
+                    MeetingPhase.FINALIZING -> "正在整理会议"
                     else -> meetingPhaseLabel(session.phase)
                 },
                 style = MaterialTheme.typography.bodySmall,

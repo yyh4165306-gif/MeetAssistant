@@ -150,6 +150,36 @@ class MeetingRepository(
         }.getOrNull()?.takeIf { it.meetingId == meetingId }
     }
 
+    /**
+     * Persists in-progress live transcription (segments + uncovered audio ranges). This does not
+     * touch `meta.json` or refresh the meeting list, so it can be called while recording without
+     * interfering with UI state.
+     */
+    fun saveLiveSnapshot(meetingId: String, snapshot: LiveTranscriptSnapshot): Boolean {
+        val dir = meetingDir(meetingId) ?: return false
+        if (!dir.isDirectory) return false
+        return writeTextAtomic(
+            File(dir, LIVE_TRANSCRIPT_FILE),
+            MeetingJson.instance.encodeToString(snapshot),
+        )
+    }
+
+    fun loadLiveSnapshot(meetingId: String): LiveTranscriptSnapshot? {
+        val dir = meetingDir(meetingId) ?: return null
+        val file = File(dir, LIVE_TRANSCRIPT_FILE)
+        if (!file.isFile) return null
+        return runCatching {
+            MeetingJson.instance.decodeFromString<LiveTranscriptSnapshot>(file.readText())
+        }.getOrNull()
+    }
+
+    fun deleteLiveSnapshot(meetingId: String): Boolean {
+        val dir = meetingDir(meetingId) ?: return false
+        if (!dir.isDirectory) return false
+        val file = File(dir, LIVE_TRANSCRIPT_FILE)
+        return !file.exists() || file.delete()
+    }
+
     fun saveSummary(meetingId: String, summary: String): Boolean {
         val dir = meetingDir(meetingId) ?: return false
         if (!writeTextAtomic(File(dir, SUMMARY_FILE), summary)) return false
@@ -387,6 +417,7 @@ class MeetingRepository(
         const val META_FILE: String = "meta.json"
         const val AUDIO_FILE: String = "audio.wav"
         const val TRANSCRIPT_FILE: String = "transcript.json"
+        const val LIVE_TRANSCRIPT_FILE: String = "live_transcript.json"
         const val SUMMARY_FILE: String = "summary.md"
 
         /** 16 kHz mono PCM16 is 32,000 bytes/second, i.e. about 1.92 MB per minute. */

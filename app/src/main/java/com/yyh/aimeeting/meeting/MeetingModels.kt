@@ -194,6 +194,42 @@ data class TranscriptSegment(
     val source: String = "asr",
 )
 
+/** Half-open audio time range `[startMs, endMs)` in the recording timeline. */
+@Serializable
+data class AudioRange(
+    val startMs: Long,
+    val endMs: Long,
+) {
+    val durationMs: Long
+        get() = (endMs - startMs).coerceAtLeast(0L)
+}
+
+/**
+ * Progress of live transcription during recording. [processedUntilMs] is the end of the last audio
+ * chunk the live worker handled; any audio inside [missingRanges] or after [processedUntilMs] still
+ * needs to be transcribed after recording stops (or after a crash).
+ */
+@Serializable
+data class LiveTranscriptSnapshot(
+    val segments: List<TranscriptSegment> = emptyList(),
+    val missingRanges: List<AudioRange> = emptyList(),
+    val processedUntilMs: Long = 0L,
+    val lastOfferedEndMs: Long = 0L,
+    val complete: Boolean = false,
+    val error: String? = null,
+) {
+    /** All ranges that still need transcription for a recording of [durationMs]. */
+    fun missingRangesFor(durationMs: Long): List<AudioRange> {
+        val duration = durationMs.coerceAtLeast(0L)
+        val ranges = ArrayList<AudioRange>(missingRanges.size + 1)
+        ranges += missingRanges
+        if (duration > processedUntilMs) {
+            ranges += AudioRange(processedUntilMs, duration)
+        }
+        return TranscriptGapPlanner.mergeRanges(ranges, duration)
+    }
+}
+
 /** Stable diarization speaker id plus a user-editable display name. */
 @Serializable
 data class SpeakerInfo(

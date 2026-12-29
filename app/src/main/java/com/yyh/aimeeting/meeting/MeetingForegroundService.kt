@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -50,6 +51,8 @@ class MeetingForegroundService : Service() {
     private var phase: MeetingPhase = MeetingPhase.IDLE
     private var recorder: MeetingAudioRecorder? = null
     private var liveTranscriber: MeetingLiveTranscriber? = null
+    private var liveSnapshotChannel: Channel<LiveTranscriptSnapshot>? = null
+    private var liveSnapshotJob: Job? = null
     private var timerJob: Job? = null
 
     private var startedAtElapsed: Long = 0L
@@ -100,9 +103,17 @@ class MeetingForegroundService : Service() {
         handleUnexpectedStop()
         timerJob?.cancel()
         timerJob = null
+        closeLiveSnapshotWriter()
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun closeLiveSnapshotWriter() {
+        liveSnapshotChannel?.close()
+        liveSnapshotChannel = null
+        liveSnapshotJob?.cancel()
+        liveSnapshotJob = null
     }
 
     private fun handleStart(intent: Intent) {
@@ -175,17 +186,32 @@ class MeetingForegroundService : Service() {
         )
         publishState(MeetingPhase.PREPARING, elapsedMs = 0L, error = null)
         MeetingSessionBus.clearLiveTranscript()
+        // Persist live transcription progress serially so a process kill during recording can
+        // resume from the completed segments instead of re-running full ASR.
+        val snapshotChannel = Channel<LiveTranscriptSnapshot>(Channel.CONFLATED)
+        liveSnapshotChannel = snapshotChannel
+        val snapshotMeetingId = meta.id
+        liveSnapshotJob = app.appScope.launch(Dispatchers.IO) {
+            for (snapshot in snapshotChannel) {
+                runCatching {
+                    app.meetingRepository.saveLiveSnapshot(snapshotMeetingId, snapshot)
+                }.onFailure {
+                    AppLog.w(TAG, "保存实时转写快照失败 id=$snapshotMeetingId: ${it.message}")
+                }
+            }
+        }
         val live = MeetingLiveTranscriber(
             modelKind = modelKind,
             modelDir = app.meetingModelRegistry.modelDir(modelKind),
             onState = { state -> MeetingSessionBus.updateLiveTranscript(state) },
+            onSnapshot = { snapshot -> snapshotChannel.trySend(snapshot) },
         )
         liveTranscriber = live
 
         val newRecorder = MeetingAudioRecorder(
             outputFile = audioFile,
             onError = { error -> onRecorderError(error) },
-            onAudioChunk = { samples, startMs -> live.offer(samples, startMs) },
+            onAudioChunk = { samples, startMs, endMs -> live.offer(samples, startMs, endMs) },
         )
         recorder = newRecorder
         try {
@@ -315,6 +341,7 @@ class MeetingForegroundService : Service() {
         finishing = true
         timerJob?.cancel()
         timerJob = null
+        closeLiveSnapshotWriter()
         liveTranscriber?.release()
         liveTranscriber = null
         runCatching { recorder?.stop() }
@@ -374,7 +401,7 @@ class MeetingForegroundService : Service() {
         liveTranscriber = null
         app.appScope.launch {
             try {
-                val segments = if (live != null) {
+                val snapshot = if (live != null) {
                     withContext(Dispatchers.Default) {
                         try {
                             live.finish()
@@ -383,9 +410,9 @@ class MeetingForegroundService : Service() {
                         }
                     }
                 } else {
-                    emptyList()
+                    null
                 }
-                app.meetingProcessor.process(id, segments.takeIf { it.isNotEmpty() })
+                app.meetingProcessor.process(id, snapshot)
             } finally {
                 withContext(Dispatchers.Main.immediate) {
                     finishFinalization()
@@ -517,6 +544,7 @@ class MeetingForegroundService : Service() {
         finishing = true
         timerJob?.cancel()
         timerJob = null
+        closeLiveSnapshotWriter()
         liveTranscriber?.release()
         liveTranscriber = null
         runCatching { recorder?.release() }

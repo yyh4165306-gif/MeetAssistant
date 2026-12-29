@@ -20,6 +20,9 @@ object AsrTextNormalizer {
     private val spaceBetweenCjk = Regex("(?<=[$CJK])\\s+(?=[$CJK])")
     private val spaceBeforeCjkPunctuation = Regex("(?<=[$CJK])\\s+(?=[$CJK_PUNCTUATION])")
     private val spaceAfterCjkPunctuation = Regex("(?<=[$CJK_PUNCTUATION])\\s+(?=[$CJK])")
+    private val senseVoiceMetadataToken = Regex("<\\|[^|<>]+\\|>")
+
+    private const val NO_SPEECH_TOKEN = "<|nospeech|>"
 
     private val interjections = setOf(
         '嗯', '啊', '哦', '呃', '额', '唉', '哎', '呀', '唔', '噢', '喔', '诶', '嘿', '哈', '呵', '哼',
@@ -27,13 +30,16 @@ object AsrTextNormalizer {
 
     fun normalize(raw: String): String = normalize(raw, MAX_LENGTH)
 
+    /** True when a SenseVoice-family model tagged the chunk as non-speech (`<|nospeech|>`). */
+    fun isNoSpeech(raw: String): Boolean = raw.contains(NO_SPEECH_TOKEN, ignoreCase = true)
+
     /**
      * Same cleanup as [normalize], but caps the result at [maxLength] code points. Meeting
      * transcription passes a much larger limit so a long utterance is not cut at 200 characters.
      */
     fun normalize(raw: String, maxLength: Int): String {
         require(maxLength > 0) { "maxLength must be positive" }
-        var text = raw.trim()
+        var text = senseVoiceMetadataToken.replace(raw, "").trim()
         if (text.isEmpty()) return ""
         text = whitespace.replace(text, " ")
         text = spaceBetweenCjk.replace(text, "")

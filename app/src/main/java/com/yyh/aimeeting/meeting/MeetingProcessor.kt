@@ -32,7 +32,8 @@ class MeetingProcessor(
 
     suspend fun process(
         meetingId: String,
-        liveTranscript: List<TranscriptSegment>? = null,
+        liveSnapshot: LiveTranscriptSnapshot? = null,
+        forceFullAsr: Boolean = false,
     ) {
         if (!MeetingRepository.isValidMeetingId(meetingId)) return
         if (!processing.add(meetingId)) {
@@ -40,7 +41,7 @@ class MeetingProcessor(
             return
         }
         try {
-            processInternal(meetingId, liveTranscript)
+            processInternal(meetingId, liveSnapshot, forceFullAsr)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -73,7 +74,7 @@ class MeetingProcessor(
                 expectedSpeakers = expectedSpeakers,
             )
         }
-        process(meetingId)
+        process(meetingId, liveSnapshot = null, forceFullAsr = true)
         return true
     }
 
@@ -163,7 +164,8 @@ class MeetingProcessor(
 
     private suspend fun processInternal(
         meetingId: String,
-        liveTranscript: List<TranscriptSegment>?,
+        liveSnapshot: LiveTranscriptSnapshot?,
+        forceFullAsr: Boolean,
     ) {
         val meta = repository.loadMeta(meetingId)
             ?: throw IOException("会议不存在：$meetingId")
@@ -172,6 +174,16 @@ class MeetingProcessor(
         if (!audioFile.isFile) {
             throw IOException("录音文件不存在：${MeetingRepository.AUDIO_FILE}")
         }
+
+        if (!forceFullAsr && liveSnapshot != null) {
+            repository.saveLiveSnapshot(meetingId, liveSnapshot)
+        }
+        val effectiveLive = if (forceFullAsr) {
+            null
+        } else {
+            liveSnapshot ?: repository.loadLiveSnapshot(meetingId)
+        }
+        val liveSegments = effectiveLive?.segments.orEmpty().filter { it.text.isNotBlank() }
 
         updateMeta(meetingId) {
             it.copy(
@@ -183,7 +195,24 @@ class MeetingProcessor(
             )
         }
         publish(meta, MeetingPhase.FINALIZING, FinalizeStage.READING, SummaryStatus.NOT_STARTED)
-        AppLog.i(TAG, "会议处理开始 id=$meetingId dialect=${meta.dialect.name}")
+        AppLog.i(
+            TAG,
+            "会议处理开始 id=$meetingId dialect=${meta.dialect.name} " +
+                "liveSegments=${liveSegments.size} forceFullAsr=$forceFullAsr",
+        )
+
+        // Persist the live transcript before the slow WAV read / diarization pass, so the
+        // transcript is already visible while speakers are being separated.
+        if (liveSegments.isNotEmpty()) {
+            val draft = MeetingTranscript(
+                meetingId = meetingId,
+                segments = normalizeLiveSegments(liveSegments),
+                speakers = emptyList(),
+            )
+            if (repository.saveTranscript(meetingId, draft)) {
+                AppLog.i(TAG, "已保存实时转写草稿 id=$meetingId segments=${draft.segments.size}")
+            }
+        }
 
         WavFileRepair.repair(audioFile)
         val samples = withContext(Dispatchers.IO) {
@@ -222,20 +251,50 @@ class MeetingProcessor(
         )
 
         val modelKind = meta.modelKind ?: MeetingModelRegistry.defaultModelKind(meta.dialect)
-        val transcription = if (!liveTranscript.isNullOrEmpty()) {
+        val missingRanges = if (effectiveLive == null) {
+            if (durationMs > 0L) listOf(AudioRange(0L, durationMs)) else emptyList()
+        } else {
+            effectiveLive.missingRangesFor(durationMs)
+        }
+        val fallbackTurns = when {
+            missingRanges.isEmpty() -> emptyList()
+            effectiveLive == null -> diarization.turns
+            else -> TranscriptGapPlanner.turnsForMissingRanges(
+                missingRanges,
+                diarization.turns,
+                durationMs,
+            )
+        }
+        val fallbackSegments = if (missingRanges.isNotEmpty() && fallbackTurns.isNotEmpty()) {
             AppLog.i(
                 TAG,
-                "使用实时转写结果 id=$meetingId segments=${liveTranscript.size}，跳过重复 ASR",
+                "补转写缺失音频 id=$meetingId ranges=${missingRanges.size} " +
+                    "missingMs=${missingRanges.sumOf { it.durationMs }} turns=${fallbackTurns.size}",
             )
-            LiveTranscriptAligner.align(liveTranscript, diarization.turns)
-        } else {
-            AppLog.i(TAG, "实时转写结果为空，执行完整会后转写 id=$meetingId")
             transcriber.transcribe(
                 samples = samples,
                 modelKind = modelKind,
                 modelDir = modelRegistry.modelDir(modelKind),
-                turns = diarization.turns,
-            )
+                turns = fallbackTurns,
+            ).segments
+        } else {
+            emptyList()
+        }
+        val transcription = if (liveSegments.isNotEmpty() || fallbackSegments.isNotEmpty()) {
+            if (liveSegments.isNotEmpty() && fallbackSegments.isEmpty() && missingRanges.isEmpty()) {
+                AppLog.i(
+                    TAG,
+                    "使用实时转写结果 id=$meetingId segments=${liveSegments.size}，跳过重复 ASR",
+                )
+            }
+            LiveTranscriptAligner.align(liveSegments + fallbackSegments, diarization.turns)
+        } else {
+            if (missingRanges.isEmpty()) {
+                AppLog.i(TAG, "实时转写覆盖完整且无语音内容 id=$meetingId")
+            } else {
+                AppLog.i(TAG, "实时转写结果为空，执行完整会后转写 id=$meetingId")
+            }
+            TranscriptionResult(emptyList(), emptyList())
         }
         val transcript = MeetingTranscript(
             meetingId = meetingId,
@@ -245,6 +304,7 @@ class MeetingProcessor(
         if (!repository.saveTranscript(meetingId, transcript)) {
             throw IOException("无法保存会议转写")
         }
+        repository.deleteLiveSnapshot(meetingId)
         updateMeta(meetingId) { it.copy(finalizeStage = FinalizeStage.TRANSCRIBED) }
         publish(
             meta,
@@ -255,7 +315,8 @@ class MeetingProcessor(
         AppLog.i(
             TAG,
             "会议转写完成 id=$meetingId segments=${transcription.segments.size} " +
-                "speakers=${transcription.speakers.size}",
+                "speakers=${transcription.speakers.size} live=${liveSegments.size} " +
+                "fallback=${fallbackSegments.size}",
         )
 
         updateMeta(meetingId) { it.copy(finalizeStage = FinalizeStage.DIARIZED) }
@@ -348,6 +409,26 @@ class MeetingProcessor(
         )
         MeetingSessionBus.clearLiveTranscript()
         AppLog.i(TAG, "会议处理完成 id=$meetingId summary=${summaryStatus.name}")
+    }
+
+    private fun normalizeLiveSegments(segments: List<TranscriptSegment>): List<TranscriptSegment> {
+        val seenIds = HashSet<String>()
+        return segments
+            .filter { it.text.isNotBlank() }
+            .sortedBy { it.startMs }
+            .mapIndexed { index, segment ->
+                val start = segment.startMs.coerceAtLeast(0L)
+                val end = segment.endMs.coerceAtLeast(start + 1L)
+                val id = segment.id.takeIf { it.isNotBlank() && seenIds.add(it) }
+                    ?: "live_${index}_$start".also { seenIds.add(it) }
+                segment.copy(
+                    id = id,
+                    startMs = start,
+                    endMs = end,
+                    speakerId = null,
+                    source = LiveTranscriptAligner.SOURCE_LIVE_ASR,
+                )
+            }
     }
 
     private fun updateMeta(

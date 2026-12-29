@@ -241,10 +241,12 @@ class MeetingTranscriber {
                 val text = try {
                     stream.acceptWaveform(samples.copyOfRange(start, end), SAMPLE_RATE)
                     recognizer.decode(stream)
-                    AsrTextNormalizer.normalize(
-                        recognizer.getResult(stream).text,
-                        MEETING_MAX_TEXT_LENGTH,
-                    )
+                    val raw = recognizer.getResult(stream).text
+                    if (AsrTextNormalizer.isNoSpeech(raw)) {
+                        ""
+                    } else {
+                        AsrTextNormalizer.normalize(raw, MEETING_MAX_TEXT_LENGTH)
+                    }
                 } finally {
                     stream.release()
                 }

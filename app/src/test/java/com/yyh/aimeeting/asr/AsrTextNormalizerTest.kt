@@ -93,4 +93,13 @@ class AsrTextNormalizerTest {
         assertTrue(AsrTextNormalizer.isUsable("好"))
         assertEquals("好", AsrTextNormalizer.normalize(" 好 "))
     }
+
+    @Test
+    fun `strips sensevoice metadata tokens and detects no speech`() {
+        assertEquals("你好世界", AsrTextNormalizer.normalize("<|zh|><|NEUTRAL|>你好 世界"))
+        assertEquals("", AsrTextNormalizer.normalize("<|nospeech|>"))
+        assertTrue(AsrTextNormalizer.isNoSpeech("<|nospeech|>院"))
+        assertTrue(AsrTextNormalizer.isNoSpeech("<|zh|><|NOSPEECH|>"))
+        assertFalse(AsrTextNormalizer.isNoSpeech("<|zh|>你好"))
+    }
 }

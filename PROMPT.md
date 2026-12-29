@@ -15,7 +15,7 @@
   - 普通话：`SherpaOnlineAsrEngine` 流式，partial + endpoint，最长 15s 段。
   - 其他模型：`OfflineRecognizer` 按静音 800ms/最长 12s 切段；峰值过低跳过。
   - `MeetingSessionBus.liveTranscript` 推送状态；`MeetingSessionScreen` 显示最近 8 段 + partial + 状态。
-- **停止后**：`MeetingForegroundService` 把 `live.finish()` 结果交给 `MeetingProcessor`；`LiveTranscriptAligner` 把 diarization speakerId 对齐到实时段落并合并相邻段；实时结果非空时跳过重复 ASR，只做说话人分离 + 纪要。实时失败/队列满/finish 超时自动回退完整 ASR。
+- **停止后**：`MeetingLiveTranscriber.finish()` 立即停止处理排队音频并返回已完成段落 + 缺失时间区间（`LiveTranscriptSnapshot`）；`MeetingProcessor` 先保存实时转写草稿，再分离说话人，仅对缺失区间按 diarization turns 求交补转写，`LiveTranscriptAligner` 对齐并合并相邻段；实时进度持久化到 `live_transcript.json` 用于进程恢复。只有没有实时结果或显式重新转写时才执行完整 ASR。
 - **后台可靠性**：录音用 `microphone` FGS；停止后切 `dataSync` 无声 FGS 保活直到整理完成；`AiMeetingApp.onCreate` 通过 `MeetingRepository.recoverableMeetings()` 自动恢复 PREPARING/RECORDING/PAUSED/FINALIZING 且有非空 WAV 的会议；FinalizeStage 有 READING/DIARIZING/TRANSCRIBING 进度。
 - **模型/档位**：
   - 旗舰档 Fun-ASR-Nano（`sherpa-onnx-sense-voice-funasr-nano-int8-2025-12-17`，265MB，7 大方言 + 26 地区口音）。

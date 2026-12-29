@@ -70,7 +70,7 @@ object MeetingNotification {
             MeetingPhase.PREPARING -> "正在检查麦克风与语音模型"
             MeetingPhase.RECORDING -> "正在录音，点击可返回会议"
             MeetingPhase.PAUSED -> "麦克风已释放，可继续或结束会议"
-            MeetingPhase.FINALIZING -> "正在转写并生成会议纪要"
+            MeetingPhase.FINALIZING -> "正在整理会议纪要"
             else -> "会议已结束"
         }
 
