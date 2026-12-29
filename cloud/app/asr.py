@@ -66,6 +66,9 @@ def normalize_language(raw: Any) -> str | None:
     if raw is None:
         return None
     value = str(raw).strip().lower()
+    tag = re.fullmatch(r"<\|([a-z0-9_-]+)\|>", value)
+    if tag:
+        value = tag.group(1)
     if not value or value == "auto":
         return None
     mapping = {

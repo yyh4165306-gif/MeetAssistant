@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.asr import clean_text, is_no_speech, parse_language
+from app.asr import clean_text, is_no_speech, normalize_language, parse_language
 from app.config import Settings
 from app.main import create_app
 from app.summary import SummaryService, format_transcript
@@ -41,6 +41,9 @@ def test_helpers_clean_sensevoice_tokens() -> None:
     assert clean_text("<|zh|><|NEUTRAL|>你好 世界") == "你好世界"
     assert is_no_speech("<|nospeech|>院")
     assert parse_language("<|yue|>你好") == "yue"
+    assert normalize_language("<|yue|>") == "yue"
+    assert normalize_language("<|zh|>") == "zh"
+    assert normalize_language("<|en|>") == "en"
     assert clean_text("<|nospeech|>") == ""
 
 
@@ -99,6 +102,59 @@ async def test_summary_service_calls_openai_compatible_endpoint(monkeypatch) -> 
     assert captured["url"] == "http://llm.local/v1/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer secret"
     assert captured["payload"]["model"] == "deepseek-chat"
+
+
+@pytest.mark.asyncio
+async def test_summary_service_chunks_long_transcripts(monkeypatch) -> None:
+    settings = make_settings(
+        Path("/tmp"),
+        summary_provider="openai",
+        summary_base_url="http://llm.local/v1",
+        summary_api_key="secret",
+        summary_model="qwen",
+        summary_chunk_chars=1000,
+        summary_max_chars=60000,
+    )
+    payloads = []
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def __init__(self, content):
+            self.content = content
+
+        def json(self):
+            return {"choices": [{"message": {"content": self.content}}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            payloads.append(json)
+            if len(payloads) <= 2:
+                return FakeResponse(f"片段要点 {len(payloads)}")
+            return FakeResponse("## 主题\n合并后的最终纪要")
+
+    import app.summary as summary_module
+
+    monkeypatch.setattr(summary_module.httpx, "AsyncClient", FakeClient)
+    segments = [
+        {"start_ms": index * 5000, "text": ("会议讨论内容" * 40) + str(index)}
+        for index in range(5)
+    ]
+    outcome = await SummaryService(settings).summarize("长会议", segments)
+    assert outcome.status == "ready"
+    assert outcome.markdown == "## 主题\n合并后的最终纪要"
+    assert len(payloads) >= 3
+    assert "分段" in payloads[-1]["messages"][1]["content"] or "要点" in payloads[-1]["messages"][1]["content"]
 
 
 def test_meeting_stream_storage_admin_and_delete(tmp_path: Path) -> None:

@@ -34,8 +34,11 @@ class Settings:
     summary_base_url: str = "https://api.deepseek.com/v1"
     summary_api_key: str = ""
     summary_model: str = "deepseek-chat"
-    summary_max_chars: int = 24000
-    summary_timeout_seconds: float = 180.0
+    summary_max_chars: int = 60000
+    summary_chunk_chars: int = 5000
+    summary_map_tokens: int = 500
+    summary_final_tokens: int = 1800
+    summary_timeout_seconds: float = 300.0
 
     # ASR: auto | sense-voice | paraformer | cantonese | streaming-zipformer | funasr-nano | mock | none
     asr_provider: str = "auto"
@@ -70,8 +73,11 @@ def load_settings() -> Settings:
         summary_base_url=os.getenv("SUMMARY_BASE_URL", "https://api.deepseek.com/v1"),
         summary_api_key=os.getenv("SUMMARY_API_KEY", ""),
         summary_model=os.getenv("SUMMARY_MODEL", "deepseek-chat"),
-        summary_max_chars=_env_int("SUMMARY_MAX_CHARS", 24000),
-        summary_timeout_seconds=float(os.getenv("SUMMARY_TIMEOUT_SECONDS", "180")),
+        summary_max_chars=_env_int("SUMMARY_MAX_CHARS", 60000),
+        summary_chunk_chars=_env_int("SUMMARY_CHUNK_CHARS", 5000),
+        summary_map_tokens=_env_int("SUMMARY_MAP_TOKENS", 500),
+        summary_final_tokens=_env_int("SUMMARY_FINAL_TOKENS", 1800),
+        summary_timeout_seconds=float(os.getenv("SUMMARY_TIMEOUT_SECONDS", "300")),
         asr_provider=os.getenv("ASR_PROVIDER", "auto").strip().lower(),
         asr_num_threads=_env_int("ASR_NUM_THREADS", 4),
         asr_max_chunk_ms=_env_int("ASR_MAX_CHUNK_MS", 6000),
