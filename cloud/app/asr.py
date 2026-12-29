@@ -15,6 +15,9 @@ logger = logging.getLogger("meeting_cloud.asr")
 
 SAMPLE_RATE = 16000
 SPECIAL_TOKEN = re.compile(r"<\|[^|<>]+\|>")
+SILENCE_RMS = 0.003
+MIN_DECODE_RMS = 0.005
+MIN_DECODE_PEAK = 0.002
 LANGUAGE_TOKEN = re.compile(r"<\|(zh|en|ja|ko|yue)\|>", re.IGNORECASE)
 CJK_SPACE = re.compile(r"(?<=[\u3400-\u4dbf\u4e00-\u9fff])\s+(?=[\u3400-\u4dbf\u4e00-\u9fff])")
 
@@ -220,7 +223,7 @@ class _OfflineEngine:
 
         duration_ms = samples.size * 1000.0 / SAMPLE_RATE
         rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
-        if rms < 0.002:
+        if rms < SILENCE_RMS:
             self._silence_ms += duration_ms
         else:
             self._silence_ms = 0.0
@@ -258,7 +261,7 @@ class _OfflineEngine:
         self._buffer_sum_squares = 0.0
         self._buffer_peak = 0.0
         self._silence_ms = 0.0
-        if peak < 0.001 or rms < 0.002:
+        if peak < MIN_DECODE_PEAK or rms < MIN_DECODE_RMS:
             return None
 
         stream = self.recognizer.create_stream()

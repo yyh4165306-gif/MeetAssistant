@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -105,6 +106,7 @@ class SummaryService:
             return SummaryOutcome(status="not_configured")
 
         transcript = format_transcript(segments, self.settings.summary_max_chars)
+        now_text = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
         chunk_chars = max(1000, self.settings.summary_chunk_chars)
         if len(transcript) <= chunk_chars:
             content, error = await self._chat(
@@ -112,7 +114,7 @@ class SummaryService:
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
                         "role": "user",
-                        "content": f"会议标题：{title}\n\n会议转写：\n{transcript}\n\n请输出 Markdown 会议纪要。",
+                        "content": f"当前时间：{now_text}\n会议标题：{title}\n\n会议转写：\n{transcript}\n\n请输出 Markdown 会议纪要。",
                     },
                 ],
                 max_tokens=self.settings.summary_final_tokens,
@@ -129,7 +131,7 @@ class SummaryService:
                     {
                         "role": "user",
                         "content": (
-                            f"会议标题：{title}\n片段 {index}/{len(chunks)}：\n{chunk}\n\n"
+                            f"当前时间：{now_text}\n会议标题：{title}\n片段 {index}/{len(chunks)}：\n{chunk}\n\n"
                             "请提取该片段的关键要点、结论、待办和重要数字。"
                         ),
                     },
@@ -158,7 +160,7 @@ class SummaryService:
                         {
                             "role": "user",
                             "content": (
-                                f"会议标题：{title}\n第 {round_index + 1} 轮合并 · 第 {group_index}/{len(groups)} 组：\n"
+                                f"当前时间：{now_text}\n会议标题：{title}\n第 {round_index + 1} 轮合并 · 第 {group_index}/{len(groups)} 组：\n"
                                 f"{group}\n\n请合并去重并提炼关键要点、结论、待办和重要数字。"
                             ),
                         },
@@ -179,7 +181,7 @@ class SummaryService:
                 {
                     "role": "user",
                     "content": (
-                        f"会议标题：{title}\n\n以下是分段提取的会议要点：\n{combined}\n\n"
+                        f"当前时间：{now_text}\n会议标题：{title}\n\n以下是分段提取的会议要点：\n{combined}\n\n"
                         "请合并去重，输出最终 Markdown 会议纪要。"
                     ),
                 },
