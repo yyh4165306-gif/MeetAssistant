@@ -84,6 +84,7 @@ data class V2MeetingItem(
     val shared_at: String? = null,
     val owner_name: String? = null,
     val segment_count: Int = 0,
+    val speaker_count: Int = 0,
     val error: String? = null,
     val segments: List<V2Segment> = emptyList(),
     val is_owner: Boolean = true,

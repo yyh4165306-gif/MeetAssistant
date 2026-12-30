@@ -1024,6 +1024,11 @@ private fun CloudMeetingDetailScreen(
                         if (meeting.visibility == "public") {
                             CloudBadge("已共享公共空间", IosColors.Blue, IosColors.BlueSoft)
                         }
+                        val speakerCount = meeting.speaker_count.takeIf { it > 0 }
+                            ?: meeting.segments.mapNotNull { it.speaker_id }.distinct().size
+                        if (speakerCount > 0) {
+                            CloudBadge("$speakerCount 位说话人", IosColors.Blue, IosColors.BlueSoft)
+                        }
                         if (meeting.cabinet_name != null) {
                             CloudBadge("📁 ${meeting.cabinet_name}", IosColors.Orange, IosColors.OrangeSoft)
                         }
@@ -1077,20 +1082,35 @@ private fun CloudMeetingDetailScreen(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     segments.forEach { segment ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
                                             Text(
                                                 text = formatMeetingDuration(segment.start_ms),
                                                 fontSize = 11.sp,
                                                 color = IosColors.Secondary,
                                                 modifier = Modifier.width(42.dp).padding(top = 2.dp),
                                             )
-                                            Text(
-                                                text = segment.text,
-                                                fontSize = 15.sp,
-                                                color = IosColors.Text,
-                                                lineHeight = 22.sp,
+                                            Column(
                                                 modifier = Modifier.weight(1f),
-                                            )
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                if (segment.speaker_id != null) {
+                                                    Text(
+                                                        text = "说话人${segment.speaker_id}",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = IosColors.Blue,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = segment.text,
+                                                    fontSize = 15.sp,
+                                                    color = IosColors.Text,
+                                                    lineHeight = 22.sp,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1478,20 +1498,35 @@ private fun CloudRecordingScreen(
                             Text("正在等待云端返回转写…", fontSize = 13.sp, color = IosColors.Secondary)
                         }
                         state.segments.takeLast(50).forEach { segment ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
                                 Text(
                                     formatMeetingDuration(segment.startMs),
                                     fontSize = 11.sp,
                                     color = IosColors.Secondary,
                                     modifier = Modifier.width(42.dp).padding(top = 2.dp),
                                 )
-                                Text(
-                                    segment.text,
-                                    fontSize = 15.sp,
-                                    color = IosColors.Text,
-                                    lineHeight = 22.sp,
+                                Column(
                                     modifier = Modifier.weight(1f),
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    if (segment.speakerId != null) {
+                                        Text(
+                                            "说话人${segment.speakerId}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = IosColors.Blue,
+                                        )
+                                    }
+                                    Text(
+                                        segment.text,
+                                        fontSize = 15.sp,
+                                        color = IosColors.Text,
+                                        lineHeight = 22.sp,
+                                    )
+                                }
                             }
                         }
                         if (state.partialText.isNotBlank()) {
@@ -1506,9 +1541,9 @@ private fun CloudRecordingScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = IosColors.Blue)
                         Spacer(Modifier.height(14.dp))
-                        Text("正在生成会议纪要…", fontSize = 16.sp, color = IosColors.Text)
+                        Text("正在整理会议…", fontSize = 16.sp, color = IosColors.Text)
                         Spacer(Modifier.height(4.dp))
-                        Text(state.statusText.ifBlank { "云端正在整理，请稍候" }, fontSize = 12.sp, color = IosColors.Secondary)
+                        Text(state.statusText.ifBlank { "云端正在区分说话人与生成纪要，请稍候" }, fontSize = 12.sp, color = IosColors.Secondary)
                     }
                 }
             }

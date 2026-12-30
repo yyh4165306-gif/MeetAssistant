@@ -342,6 +342,7 @@ class CloudMeetingService : Service() {
                         startMs = event.start_ms ?: 0L,
                         endMs = event.end_ms ?: 0L,
                         text = text,
+                        speakerId = event.speaker_id,
                     )
                     CloudMeetingBus.update {
                         it.copy(
@@ -366,6 +367,12 @@ class CloudMeetingService : Service() {
         when (event.stage) {
             "loading_model" -> {
                 CloudMeetingBus.update { it.copy(statusText = "云端正在加载模型…") }
+            }
+
+            "diarizing" -> {
+                if (phase == CloudMeetingPhase.FINALIZING) {
+                    CloudMeetingBus.update { it.copy(statusText = "正在区分说话人…") }
+                }
             }
 
             "summarizing" -> {
@@ -395,6 +402,7 @@ class CloudMeetingService : Service() {
                     startMs = dto.start_ms,
                     endMs = dto.end_ms,
                     text = dto.text,
+                    speakerId = dto.speaker_id,
                 )
             }
         } else {

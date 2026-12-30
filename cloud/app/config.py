@@ -22,6 +22,16 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = Path("/data")
@@ -61,6 +71,19 @@ class Settings:
     asr_yue_model: str = "cantonese"
     asr_default_model: str = "sense-voice"
     asr_mock_text: str = "模拟转写：云端已收到音频"
+
+    # Offline speaker diarization: pyannote segmentation + CAM++ speaker embeddings.
+    # mode=segments (default, fast): cluster CAM++ embeddings of each ASR segment.
+    # mode=full: pyannote segmentation + embeddings + clustering over the whole recording.
+    diarization_enabled: bool = True
+    diarization_mode: str = "segments"
+    diarization_segmentation_model: str = "/models/diarization/segmentation.onnx"
+    diarization_embedding_model: str = "/models/diarization/embedding.onnx"
+    diarization_num_threads: int = 6
+    diarization_cluster_threshold: float = 0.55
+    diarization_min_segment_ms: int = 800
+    diarization_min_duration_on: float = 0.6
+    diarization_min_duration_off: float = 0.5
 
     @property
     def db_path(self) -> Path:
@@ -105,4 +128,19 @@ def load_settings() -> Settings:
         asr_yue_model=os.getenv("ASR_YUE_MODEL", "cantonese").strip().lower(),
         asr_default_model=os.getenv("ASR_DEFAULT_MODEL", "sense-voice").strip().lower(),
         asr_mock_text=os.getenv("ASR_MOCK_TEXT", "模拟转写：云端已收到音频"),
+        diarization_enabled=_env_bool("DIARIZATION_ENABLED", True),
+        diarization_mode=os.getenv("DIARIZATION_MODE", "segments").strip().lower(),
+        diarization_segmentation_model=os.getenv(
+            "DIARIZATION_SEGMENTATION_MODEL",
+            "/models/diarization/segmentation.onnx",
+        ),
+        diarization_embedding_model=os.getenv(
+            "DIARIZATION_EMBEDDING_MODEL",
+            "/models/diarization/embedding.onnx",
+        ),
+        diarization_num_threads=_env_int("DIARIZATION_NUM_THREADS", 6),
+        diarization_cluster_threshold=_env_float("DIARIZATION_CLUSTER_THRESHOLD", 0.55),
+        diarization_min_segment_ms=_env_int("DIARIZATION_MIN_SEGMENT_MS", 800),
+        diarization_min_duration_on=_env_float("DIARIZATION_MIN_DURATION_ON", 0.6),
+        diarization_min_duration_off=_env_float("DIARIZATION_MIN_DURATION_OFF", 0.5),
     )
