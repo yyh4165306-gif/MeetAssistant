@@ -10,11 +10,20 @@ services:
     environment:
       MEETING_DATA_DIR: /data
       MEETING_MODELS_DIR: /models
+      HF_ENDPOINT: https://hf-mirror.com
     volumes:
       - ./data:/data
       - ./models:/models
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # 向量数据库：文件柜语义检索（关键词优先，向量近似查找）
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: meeting-qdrant
+    restart: unless-stopped
+    volumes:
+      - ./data/qdrant:/qdrant/storage
 
   # 本地离线总结模型：Qwen2.5-7B-Instruct Q4_K_M，llama.cpp Vulkan 后端（适配 AMD RX580）
   # 启动：

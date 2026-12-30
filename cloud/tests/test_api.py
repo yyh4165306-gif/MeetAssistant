@@ -18,8 +18,10 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         models_dir=tmp_path / "models",
         admin_token="admin-token",
         device_token="",
+        session_secret="test-session-secret",
         summary_provider="none",
         asr_provider="mock",
+        vector_enabled=False,
     )
     base.update(overrides)
     return Settings(**base)
@@ -253,3 +255,142 @@ def test_health_lists_models_and_summary(tmp_path: Path) -> None:
         assert health["status"] == "ok"
         assert health["models"] == []
         assert health["summary_configured"] is False
+
+
+def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    app = create_app(settings)
+    device_headers = {"X-Device-Id": "device-abc-12345", "X-Device-Secret": "secret-12345678"}
+    other_headers = {"X-Device-Id": "device-other-678", "X-Device-Secret": "other-secret-1234"}
+    with TestClient(app) as client:
+        registered = client.post(
+            "/api/v1/auth/device",
+            json={
+                "device_id": "device-abc-12345",
+                "device_secret": "secret-12345678",
+                "device_name": "测试手机",
+            },
+        )
+        assert registered.status_code == 200
+        code = registered.json()["verification_code"]
+        assert len(code) == 8
+        wrong = client.post(
+            "/api/v1/auth/device",
+            json={"device_id": "device-abc-12345", "device_secret": "wrong-secret-999"},
+        )
+        assert wrong.status_code == 401
+        other_reg = client.post(
+            "/api/v1/auth/device",
+            json={"device_id": "device-other-678", "device_secret": "other-secret-1234"},
+        )
+        assert other_reg.status_code == 200
+
+        created = client.post("/api/v1/meetings", json={"title": "合同评审会议"}, headers=device_headers)
+        assert created.status_code == 200
+        meeting_id = created.json()["id"]
+        ws_path = created.json()["websocket_path"]
+        with client.websocket_connect(ws_path, headers=device_headers) as websocket:
+            assert websocket.receive_json()["type"] == "status"
+            assert websocket.receive_json()["type"] == "ready"
+            for _ in range(15):
+                websocket.send_bytes(pcm_bytes(3200))
+            segment = receive_until(websocket, "segment")
+            assert "模拟转写" in segment["text"]
+            websocket.send_text(json.dumps({"type": "stop"}))
+            done = receive_until(websocket, "done")
+            assert done["summary_status"] == "not_configured"
+
+        own = client.get("/api/v1/me/meetings", headers=device_headers).json()["meetings"]
+        assert [item["id"] for item in own] == [meeting_id]
+        assert own[0]["title"] == "合同评审会议"
+
+        def search(query: str, **extra):
+            response = client.get(
+                "/api/v1/me/search",
+                params={"q": query, **extra},
+                headers=device_headers,
+            )
+            assert response.status_code == 200
+            return response.json()["results"]
+
+        assert any(item["id"] == meeting_id for item in search("合同"))
+        assert any(item["id"] == meeting_id for item in search("合同 模拟"))
+        assert not any(item["id"] == meeting_id for item in search("合同 -合同"))
+        assert any(item["id"] == meeting_id for item in search('"合同评审"'))
+        assert not any(item["id"] == meeting_id for item in search('"不存在的强匹配"'))
+        assert search("合同")[0]["match_type"] == "keyword"
+
+        # Another device cannot see private meetings; sharing exposes it in public space.
+        assert client.get(f"/api/v1/me/meetings/{meeting_id}", headers=other_headers).status_code == 403
+        shared = client.post(f"/api/v1/me/meetings/{meeting_id}/share", headers=device_headers)
+        assert shared.status_code == 200
+        assert shared.json()["visibility"] == "public"
+        public = client.get("/api/v1/public/meetings", headers=other_headers).json()["meetings"]
+        assert any(item["id"] == meeting_id for item in public)
+        other_detail = client.get(f"/api/v1/me/meetings/{meeting_id}", headers=other_headers)
+        assert other_detail.status_code == 200
+        assert other_detail.json()["is_owner"] is False
+        assert client.delete(f"/api/v1/me/meetings/{meeting_id}", headers=other_headers).status_code == 403
+
+        cabinet = client.post(
+            "/api/v1/me/cabinets",
+            json={"name": "合同管理", "description": "合同、评审、项目"},
+            headers=device_headers,
+        )
+        assert cabinet.status_code == 200
+        cabinet_id = cabinet.json()["id"]
+        assigned = client.put(
+            f"/api/v1/me/meetings/{meeting_id}/cabinet",
+            json={"cabinet_id": cabinet_id},
+            headers=device_headers,
+        )
+        assert assigned.status_code == 200
+        assert assigned.json()["cabinet_id"] == cabinet_id
+        in_cabinet = search("", cabinet_id=cabinet_id)
+        assert any(item["id"] == meeting_id for item in in_cabinet)
+        auto_file = client.post(f"/api/v1/me/meetings/{meeting_id}/auto-file", headers=device_headers)
+        assert auto_file.status_code == 200
+        assert auto_file.json()["ok"] is True
+
+        oa = client.post(f"/api/v1/me/meetings/{meeting_id}/oa-task", headers=device_headers)
+        assert oa.status_code == 200
+        assert oa.json()["ok"] is True
+        assert oa.json()["task_id"].startswith("OA-")
+
+        login = client.post("/api/v1/auth/code-login", json={"code": code.lower()})
+        assert login.status_code == 200
+        session_token = login.json()["token"]
+        assert login.json()["account"]["device_id"] == "device-abc-12345"
+        profile = client.get(
+            "/api/v1/me/profile",
+            headers={"Authorization": f"Bearer {session_token}"},
+        )
+        assert profile.status_code == 200
+        assert profile.json()["account"]["verification_code"] == code
+        session_meetings = client.get(
+            "/api/v1/me/meetings",
+            headers={"Authorization": f"Bearer {session_token}"},
+        ).json()["meetings"]
+        assert any(item["id"] == meeting_id for item in session_meetings)
+        detail = client.get(
+            f"/api/v1/me/meetings/{meeting_id}",
+            headers={"Authorization": f"Bearer {session_token}"},
+        ).json()
+        assert detail["oa_task_id"].startswith("OA-")
+        assert detail["segments"]
+        audio = client.get(
+            f"/api/v1/me/meetings/{meeting_id}/audio?session={session_token}"
+        )
+        assert audio.status_code == 200
+        assert audio.content[:4] == b"RIFF"
+        invalid = client.post("/api/v1/auth/code-login", json={"code": "BADCODE1"})
+        assert invalid.status_code == 401
+
+
+def test_search_query_parser_supports_operators() -> None:
+    from app.search import parse_search_query
+
+    query = parse_search_query('合同 评审 "项目 预算" -排期 -"内部 信息"')
+    assert query.terms == ["合同", "评审"]
+    assert query.phrases == ["项目 预算"]
+    assert query.excludes == ["排期", "内部 信息"]

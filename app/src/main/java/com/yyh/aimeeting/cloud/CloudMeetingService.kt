@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.yyh.aimeeting.AiMeetingApp
+import com.yyh.aimeeting.cloudv2.CloudDeviceIdentity
 import com.yyh.aimeeting.debug.AppLog
 import com.yyh.aimeeting.meeting.MeetingAudioRecorder
 import java.io.File
@@ -192,7 +193,13 @@ class CloudMeetingService : Service() {
         val createBuilder = Request.Builder()
             .url("$baseUrl/api/v1/meetings")
             .post(body)
-        if (deviceToken.isNotBlank()) createBuilder.header("X-Device-Token", deviceToken)
+        if (deviceToken.isNotBlank()) {
+            createBuilder.header("X-Device-Token", deviceToken)
+        } else {
+            val identity = CloudDeviceIdentity(this)
+            createBuilder.header("X-Device-Id", identity.deviceId)
+            createBuilder.header("X-Device-Secret", identity.deviceSecret)
+        }
         val created = client.newCall(createBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("云端创建会议失败 HTTP ${response.code}")
@@ -205,7 +212,13 @@ class CloudMeetingService : Service() {
         val wsUrl = buildWebSocketUrl(baseUrl, created.websocket_path)
         AppLog.i(TAG, "云端会议已创建 id=${created.id} ws=$wsUrl")
         val wsBuilder = Request.Builder().url(wsUrl)
-        if (deviceToken.isNotBlank()) wsBuilder.header("X-Device-Token", deviceToken)
+        if (deviceToken.isNotBlank()) {
+            wsBuilder.header("X-Device-Token", deviceToken)
+        } else {
+            val identity = CloudDeviceIdentity(this)
+            wsBuilder.header("X-Device-Id", identity.deviceId)
+            wsBuilder.header("X-Device-Secret", identity.deviceSecret)
+        }
         webSocket = client.newWebSocket(wsBuilder.build(), socketListener)
     }
 

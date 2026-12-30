@@ -8,6 +8,10 @@ plugins {
 // Release signing is injected by CI as environment variables. Local builds fall
 // back to the debug signing config so `assembleRelease` still works.
 val releaseKeystorePath: String? = System.getenv("SIGNING_KEYSTORE_PATH")
+val cloudBaseUrl: String =
+    (project.findProperty("cloudBaseUrl") as String?)?.trimEnd('/')
+        ?: "http://192.168.1.23:8080"
+val escapedCloudBaseUrl: String = cloudBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.yyh.aimeeting"
@@ -22,6 +26,23 @@ android {
         vectorDrawables { useSupportLibrary = true }
         // Target device is Galaxy S23 Ultra; the sherpa-onnx AAR ships every ABI and is large.
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        // 本地推理调试版（debug 分支使用）：保留完整本地模型/离线推理界面。
+        create("local") {
+            dimension = "edition"
+            buildConfigField("String", "APP_EDITION", "\"local\"")
+            buildConfigField("String", "CLOUD_BASE_URL", "\"$escapedCloudBaseUrl\"")
+        }
+        // 云端正式版（release 分支使用）：独立包名，iOS 风格极简界面。
+        create("cloud") {
+            dimension = "edition"
+            applicationIdSuffix = ".cloud"
+            buildConfigField("String", "APP_EDITION", "\"cloud\"")
+            buildConfigField("String", "CLOUD_BASE_URL", "\"$escapedCloudBaseUrl\"")
+        }
     }
 
     signingConfigs {

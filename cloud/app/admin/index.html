@@ -3,53 +3,87 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>会议助手 · 云端管理后台</title>
+  <title>会议助手 · 云端控制台</title>
   <link rel="stylesheet" href="/admin/style.css">
 </head>
 <body>
   <div id="login" class="login-screen">
     <div class="login-card">
-      <h1>会议助手云端后台</h1>
-      <p>输入管理令牌查看会议录音、实时转写与会议纪要。</p>
+      <div class="login-logo">M</div>
+      <h1>会议助手</h1>
+      <p class="login-sub">输入手机端抽屉菜单中的验证码，查看并整理你的会议记录</p>
       <form id="login-form">
-        <input id="token-input" type="password" placeholder="管理令牌 (ADMIN_TOKEN)" autocomplete="current-password">
-        <button type="submit">进入后台</button>
+        <input id="code-input" type="text" placeholder="设备验证码" autocomplete="one-time-code" maxlength="16" autocapitalize="characters">
+        <button type="submit" class="primary-btn">验证并进入</button>
       </form>
       <p id="login-error" class="error"></p>
+      <div class="login-foot">验证码登录为独立模块，后续将支持 OA 一键登录 / 账号密码登录</div>
     </div>
   </div>
 
   <div id="app" class="app hidden">
     <header class="topbar">
-      <div>
-        <strong>会议助手</strong>
-        <span class="subtitle">云端会议管理</span>
+      <div class="topbar-left">
+        <button id="new-cabinet-btn" class="ghost-btn" title="新建文件柜">＋ 文件柜</button>
       </div>
-      <div class="top-actions">
+      <div class="search-wrap">
+        <input id="search-input" type="search" placeholder='搜索会议：关键词 空格多词 -排除词 "强匹配"' autocomplete="off">
+        <button id="search-btn" class="primary-btn small">搜索</button>
+      </div>
+      <div class="topbar-right">
         <span id="status-pill" class="pill">连接中…</span>
-        <button id="refresh-btn" class="secondary">刷新</button>
-        <button id="logout-btn" class="secondary">退出</button>
+        <button id="refresh-btn" class="ghost-btn">刷新</button>
+        <button id="logout-btn" class="ghost-btn">退出</button>
       </div>
     </header>
 
     <main class="layout">
       <aside class="sidebar">
-        <div class="sidebar-head">
-          <span>会议列表</span>
-          <span id="meeting-count" class="muted">0</span>
+        <div class="profile-card">
+          <div class="avatar">📱</div>
+          <div class="profile-info">
+            <div id="profile-name" class="profile-name">我的设备</div>
+            <div class="profile-code">验证码：<strong id="profile-code">------</strong></div>
+          </div>
         </div>
-        <div id="meeting-list" class="meeting-list"></div>
+        <nav class="nav-section">
+          <div class="nav-title">会议</div>
+          <button class="nav-item active" data-view="all"><span>🗂 全部会议</span><span id="count-all" class="count">0</span></button>
+          <button class="nav-item" data-view="public"><span>🌐 公共空间</span><span id="count-public" class="count">0</span></button>
+        </nav>
+        <div class="nav-section">
+          <div class="nav-title-row"><span class="nav-title">文件柜</span><span class="muted small">AI 自动归档</span></div>
+          <div id="cabinet-list" class="cabinet-list"></div>
+        </div>
+        <div class="sidebar-foot">
+          <button id="sidebar-refresh" class="ghost-btn full">刷新数据</button>
+        </div>
       </aside>
 
-      <section id="detail" class="detail">
-        <div class="empty-detail">
-          <h2>选择一场会议</h2>
-          <p>左侧列表会显示每次会议的摘要、转写与录音文件。</p>
+      <section class="content">
+        <div class="content-head">
+          <div>
+            <h2 id="view-title">全部会议</h2>
+            <p id="view-subtitle" class="muted">你的会议记录会显示在这里</p>
+          </div>
+          <div id="search-summary" class="search-summary"></div>
+        </div>
+        <div id="meeting-grid" class="meeting-grid"></div>
+      </section>
+
+      <section id="detail-panel" class="detail-panel hidden">
+        <div class="detail-inner">
+          <div class="detail-top">
+            <button id="detail-close" class="ghost-btn">← 返回</button>
+            <div class="detail-actions" id="detail-actions"></div>
+          </div>
+          <div id="detail-body"></div>
         </div>
       </section>
     </main>
   </div>
 
+  <div id="toast" class="toast hidden"></div>
   <script src="/admin/app.js"></script>
 </body>
 </html>

@@ -48,14 +48,18 @@ docker compose run --rm meeting-cloud \
 docker compose run --rm meeting-cloud \
   python scripts/download_llm.py --models-dir /models
 
-# 4. 启动云端 API + 本地 Qwen（Vulkan GPU）
+# 4. 下载并校验本地向量检索模型 BAAI/bge-small-zh-v1.5（约 90MB，hf-mirror）
+docker compose run --rm meeting-cloud \
+  python scripts/download_embedding.py --models-dir /models
+
+# 5. 启动云端 API + Qdrant + 本地 Qwen（Vulkan GPU）
 docker compose --profile local-llm up -d --build
 
-# 5. 健康检查
+# 6. 健康检查
 curl http://127.0.0.1:8080/health
 ```
 
-管理后台：`http://<服务器IP>:8080/admin/`，输入 `.env` 的 `ADMIN_TOKEN` 登录。
+网页控制台：`http://<服务器IP>:8080/admin/`，输入手机端抽屉菜单中的设备验证码登录。管理员仍可使用 `X-Admin-Token: ADMIN_TOKEN` 调用旧版管理 API。
 
 > RX580 说明：服务使用 `Dockerfile.llama` 中的 Ubuntu 26.04 软件包
 > `llama.cpp-tools` + `libggml0-backend-vulkan` + `mesa-vulkan-drivers`，
@@ -109,24 +113,43 @@ SUMMARY_MODEL=deepseek-chat
 
 启动时不需要 `--profile local-llm`：`docker compose up -d --build`。
 
-## 手机端极简模式
+## 账号、验证码与网页控制台
 
-1. 普通模式首页 → “云端极简模式”卡片 → 填写云端地址（如 `http://<服务器IP>:8080`）和设备令牌（与服务端 `DEVICE_TOKEN` 一致，可留空）→ 保存并测试连接。
-2. 打开“开启极简模式”开关，首页只保留“开始会议”按钮。
-3. 点击开始会议后，手机通过 WebSocket 把 16kHz PCM 实时发送到云端；云端返回实时转写，停止后保存 WAV、生成纪要。
-4. 管理后台可查看每次会议的标题、状态、时长、录音、摘要和转写全文。
+- 账号统一使用设备唯一信息：Android 端以 `ANDROID_ID` 作为 `device_id`，并生成随机 `device_secret` 持久化；所有设备请求携带 `X-Device-Id` / `X-Device-Secret`。
+- `POST /api/v1/auth/device` 首次注册即返回 8 位设备验证码；手机端抽屉菜单展示该验证码（并支持复制/刷新）。
+- 网页控制台通过 `POST /api/v1/auth/code-login` 用验证码换取 Bearer 会话令牌（HMAC 签名，7 天有效），后续调用 `/api/v1/me/*`。
+- 登录逻辑独立在 `app/auth.py`，后续可增加 OA 一键登录 / 账号密码登录 Provider。
+- 兼容旧版 `X-Device-Token`（`DEVICE_TOKEN`）静态令牌，方便旧调试版过渡。
+
+## 文件柜、共享与搜索
+
+- 每个账号可创建多个文件柜（名称 + 说明）；会议可手动移动到文件柜，也可调用 `POST /api/v1/me/meetings/{id}/auto-file` 由本地向量模型根据文件柜名称/说明自动归档。
+- 会议可共享到公共空间：`POST /api/v1/me/meetings/{id}/share` / `DELETE .../share`；公共空间会议对所有验证过的设备可见（当前仅支持全员共享，后续扩展部门/跨部门/职位范围）。
+- OA 待办为模拟功能：`POST /api/v1/me/meetings/{id}/oa-task` 返回 `OA-日期-随机码` 并写入会议字段。
+- 搜索接口 `GET /api/v1/me/search?q=...&cabinet_id=...`：
+  - 空格分隔多关键词：全部命中（AND）；
+  - `-关键词`：排除包含该词的会议；
+  - `"强匹配"`：必须精确包含该短语；启用向量检索时先过滤出强匹配结果，再在过滤结果内部做语义查找；
+  - 关键词匹配结果优先返回，随后追加 Qdrant 向量语义近似结果（去重）；
+  - 语义检索使用 Qdrant（`meeting-qdrant` 容器）+ 本地 `BAAI/bge-small-zh-v1.5`（fastembed ONNX）。
 
 ## 主要接口
 
 - `GET /health`：健康检查、已安装模型列表、总结配置状态
 - `POST /api/v1/meetings`：创建会议，返回 `websocket_path`
 - `WS /api/v1/meetings/{id}/stream`：音频流（二进制 PCM16LE 16kHz 单声道）+ JSON 控制消息（`pause` / `resume` / `stop`）
-- `GET /api/v1/admin/meetings`：管理后台会议列表
-- `GET /api/v1/admin/meetings/{id}`：会议详情（摘要、转写分段）
-- `GET /api/v1/admin/meetings/{id}/audio`：下载/播放 WAV 录音
-- `DELETE /api/v1/admin/meetings/{id}`：删除会议
+- `POST /api/v1/auth/device` / `POST /api/v1/auth/code-login`：设备注册与验证码登录
+- `GET /api/v1/me/profile`：设备账号信息与验证码
+- `GET /api/v1/me/meetings` / `GET /api/v1/public/meetings`：自己的会议 / 公共空间会议
+- `GET /api/v1/me/meetings/{id}` / `.../audio` / `DELETE`：会议详情、录音、删除
+- `POST /api/v1/me/meetings/{id}/share` / `DELETE .../share`：共享到公共空间 / 取消
+- `POST /api/v1/me/meetings/{id}/oa-task`：生成 OA 任务待办（模拟）
+- `GET/POST/PUT/DELETE /api/v1/me/cabinets`：文件柜管理
+- `PUT /api/v1/me/meetings/{id}/cabinet` / `POST .../auto-file`：手动归档 / AI 自动归档
+- `GET /api/v1/me/search?q=...`：关键词 + 向量语义检索
+- 旧版 `/api/v1/admin/*`：保留，使用 `X-Admin-Token` 或 Bearer `ADMIN_TOKEN`
 
-鉴权：设备接口使用 `X-Device-Token`（`DEVICE_TOKEN` 为空时不校验）；管理接口使用 `X-Admin-Token` 或 `Authorization: Bearer <ADMIN_TOKEN>`。
+鉴权：新接口使用 `X-Device-Id`/`X-Device-Secret` 或 Bearer 会话令牌；旧版 `X-Device-Token` 仍兼容。
 
 ## 生产运维建议
 
