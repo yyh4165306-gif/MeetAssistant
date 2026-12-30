@@ -25,6 +25,8 @@ cloud/
 │   └── download_llm.py      # 下载并校验 Qwen2.5-7B-Instruct GGUF（ModelScope）
 ├── Dockerfile               # 云端 API 镜像
 ├── Dockerfile.llama         # llama.cpp Vulkan 镜像（Ubuntu 26.04 软件包）
+├── deploy/
+│   └── meeting-assistant.service  # systemd 开机自启（仅调用 docker compose）
 ├── docker-compose.yml
 ├── .env.example
 └── tests/
@@ -52,14 +54,17 @@ docker compose run --rm meeting-cloud \
 docker compose run --rm meeting-cloud \
   python scripts/download_embedding.py --models-dir /models
 
-# 5. 启动云端 API + Qdrant + 本地 Qwen（Vulkan GPU）
-docker compose --profile local-llm up -d --build
+# 5. 启动全部服务：云端 API + Qdrant + 本地 Qwen（Vulkan GPU）
+docker compose up -d --build
 
 # 6. 健康检查
-curl http://127.0.0.1:8080/health
+curl http://127.0.0.1:20000/health
 ```
 
-网页控制台：`http://<服务器IP>:8080/admin/`，输入手机端抽屉菜单中的设备验证码登录。管理员仍可使用 `X-Admin-Token: ADMIN_TOKEN` 调用旧版管理 API。
+网页控制台：`http://<服务器IP>:20000/admin/`，输入手机端抽屉菜单中的设备验证码登录。管理员仍可使用 `X-Admin-Token: ADMIN_TOKEN` 调用旧版管理 API。
+
+Android 云端正式版默认服务地址为 `http://192.168.1.23:20000`（可通过 `-PcloudBaseUrl=...` 覆盖构建）。
+所有相关进程（`meeting-cloud`、`meeting-qdrant`、`meeting-llama`）都运行在 Docker 容器中，不在宿主机直接运行；数据目录通过 bind mount 挂载到宿主机 `cloud/data/`（SQLite、录音、Qdrant）和 `cloud/models/`（ASR、Qwen、fastembed）。
 
 > RX580 说明：服务使用 `Dockerfile.llama` 中的 Ubuntu 26.04 软件包
 > `llama.cpp-tools` + `libggml0-backend-vulkan` + `mesa-vulkan-drivers`，
@@ -98,7 +103,7 @@ SUMMARY_MODEL=qwen2.5-7b-instruct
 LLAMA_API_KEY=<随机强令牌>
 ```
 
-- 启动命令：`docker compose --profile local-llm up -d --build`
+- 启动命令：`docker compose up -d --build`（`llama` 已纳入默认 Compose 服务，无需额外 profile）
 - `llama` 服务的 `--api-key` 与 `LLAMA_API_KEY` 一致，云端 API Key 使用同一个值。
 - 长会议转写会按 `SUMMARY_CHUNK_CHARS` 分段总结，再合并成最终 Markdown 纪要。
 
@@ -111,7 +116,7 @@ SUMMARY_API_KEY=sk-xxxx
 SUMMARY_MODEL=deepseek-chat
 ```
 
-启动时不需要 `--profile local-llm`：`docker compose up -d --build`。
+所有服务（`meeting-cloud`、`qdrant`、`llama`）均由同一个 Compose 项目统一管理，启动命令为 `docker compose up -d --build`，无需额外 profile。
 
 ## 账号、验证码与网页控制台
 
@@ -153,12 +158,19 @@ SUMMARY_MODEL=deepseek-chat
 
 ## 生产运维建议
 
-- 数据目录：`cloud/data/`（SQLite `meetings.db` + `audio/*.wav`）；模型目录：`cloud/models/`。
-  请定期备份 `cloud/data/`，模型可从脚本重新下载。
-- Docker 已设置 `restart: unless-stopped`，Docker 服务开机自启后容器会自动恢复。
+- 数据目录：`cloud/data/`（SQLite `meetings.db`、`audio/*.wav`、Qdrant `qdrant/`）；模型目录：`cloud/models/`。
+  两者均通过 Compose bind mount 持久化到宿主机，请定期备份 `cloud/data/`，模型可从脚本重新下载。
+- 所有容器均设置 `restart: unless-stopped`，Docker 服务已设置开机自启；同时提供 systemd 单元确保开机时由 Docker Compose 拉起全部容器（不在宿主机直接运行应用进程）：
+  ```bash
+  sudo cp cloud/deploy/meeting-assistant.service /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now meeting-assistant
+  ```
+  可通过 `systemctl status meeting-assistant` 和 `docker compose ps` 检查状态。
+- **Docker 端口分配规则**：每个新应用的宿主机端口从 `20000` 开始依次向后分配；已占用的端口必须登记到全局记忆，后续应用不得复用。当前 `MeetAssistant` 占用 `20000`（API + 管理后台）；`meeting-llama` 的 `8081` 和 `meeting-qdrant` 的 `6333` 仅容器内网使用，不映射宿主机。
 - 生产环境请务必修改 `.env` 中的 `ADMIN_TOKEN`、`DEVICE_TOKEN`、`LLAMA_API_KEY`，并保持 `.env` 权限 600。
-- 如需对公网开放，请在前面增加 TLS 反向代理（Nginx/Caddy），不要直接暴露 8080。
-- 排查日志：`docker compose logs -f meeting-cloud meeting-llama`；健康检查 `curl /health`。
+- 如需对公网开放，请在前面增加 TLS 反向代理（Nginx/Caddy），不要直接暴露 20000。
+- 排查日志：`docker compose logs -f meeting-cloud meeting-llama`；健康检查 `curl http://127.0.0.1:20000/health`。
 
 ## 本地测试
 

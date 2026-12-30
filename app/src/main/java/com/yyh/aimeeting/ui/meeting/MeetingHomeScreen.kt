@@ -416,7 +416,7 @@ fun MeetingHomeScreen(
                         cloudBaseUrl = it
                         cloudFieldsEdited = true
                     },
-                    label = { Text("云端服务地址（如 http://192.168.1.23:8080）") },
+                    label = { Text("云端服务地址（如 http://192.168.1.23:20000）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

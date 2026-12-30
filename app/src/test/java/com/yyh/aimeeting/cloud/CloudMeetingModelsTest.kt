@@ -8,9 +8,9 @@ class CloudMeetingModelsTest {
     @Test
     fun `websocket url derives ws scheme from http base`() {
         assertEquals(
-            "ws://192.168.1.23:8080/api/v1/meetings/abc/stream",
+            "ws://192.168.1.23:20000/api/v1/meetings/abc/stream",
             CloudMeetingService.buildWebSocketUrl(
-                "http://192.168.1.23:8080",
+                "http://192.168.1.23:20000",
                 "/api/v1/meetings/abc/stream",
             ),
         )

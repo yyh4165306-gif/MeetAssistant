@@ -92,7 +92,7 @@ jobs:
         env:
           CLOUD_BASE_URL: ${{ vars.CLOUD_BASE_URL }}
         run: |
-          BASE_URL="${CLOUD_BASE_URL:-http://192.168.1.23:8080}"
+          BASE_URL="${CLOUD_BASE_URL:-http://192.168.1.23:20000}"
           ./gradlew --no-daemon "$BUILD_TASK" "$TEST_TASK" \
             -PappVersionCode=$APP_VERSION_CODE \
             -PappVersionName=$APP_VERSION_NAME \

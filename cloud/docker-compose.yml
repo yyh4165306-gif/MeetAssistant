@@ -1,10 +1,12 @@
 services:
+  # 宿主机端口规则：新应用从 20000 起顺序分配并登记已占用端口，禁止复用。
+  # MeetAssistant 占用宿主机 20000（App + 管理后台）；容器内部仍监听 8000。
   meeting-cloud:
     build: .
     container_name: meeting-cloud
     restart: unless-stopped
     ports:
-      - "8080:8000"
+      - "20000:8000"
     env_file:
       - .env
     environment:
@@ -12,7 +14,9 @@ services:
       MEETING_MODELS_DIR: /models
       HF_ENDPOINT: https://hf-mirror.com
     volumes:
+      # 数据目录持久化挂载：SQLite、录音等
       - ./data:/data
+      # 模型目录持久化挂载：ASR、Qwen、fastembed
       - ./models:/models
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -23,11 +27,12 @@ services:
     container_name: meeting-qdrant
     restart: unless-stopped
     volumes:
+      # Qdrant 数据持久化到宿主机
       - ./data/qdrant:/qdrant/storage
 
   # 本地离线总结模型：Qwen2.5-7B-Instruct Q4_K_M，llama.cpp Vulkan 后端（适配 AMD RX580）
-  # 启动：
-  #   docker compose --profile local-llm up -d
+  # 由 Docker Compose 统一管理，不占用宿主机端口；启动：
+  #   docker compose up -d --build
   # 在 .env 中设置：
   #   SUMMARY_PROVIDER=ollama
   #   SUMMARY_BASE_URL=http://llama:8081/v1
@@ -38,11 +43,11 @@ services:
       context: .
       dockerfile: Dockerfile.llama
     container_name: meeting-llama
-    profiles: ["local-llm"]
     restart: unless-stopped
     devices:
       - /dev/dri:/dev/dri
     volumes:
+      # 模型只读挂载
       - ./models:/models:ro
     command:
       - "-m"

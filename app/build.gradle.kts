@@ -10,7 +10,7 @@ plugins {
 val releaseKeystorePath: String? = System.getenv("SIGNING_KEYSTORE_PATH")
 val cloudBaseUrl: String =
     (project.findProperty("cloudBaseUrl") as String?)?.trimEnd('/')
-        ?: "http://192.168.1.23:8080"
+        ?: "http://192.168.1.23:20000"
 val escapedCloudBaseUrl: String = cloudBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
