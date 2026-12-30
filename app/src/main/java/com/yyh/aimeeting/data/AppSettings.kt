@@ -20,8 +20,8 @@ data class AppSettings(
         /** Magpie's DeepSeek routing group; can be changed from the model picker. */
         const val DEFAULT_MEETING_AI_MODEL = "auto/deepseek-v4.1-flash"
 
-        /** Default cloud service address (Docker Compose maps the API to host port 8080). */
-        const val DEFAULT_CLOUD_BASE_URL = "http://192.168.1.23:8080"
+        /** Default cloud service address (Docker Compose maps the API/admin to host port 20000). */
+        const val DEFAULT_CLOUD_BASE_URL = "http://192.168.1.23:20000"
         const val DEFAULT_CLOUD_TOKEN = ""
     }
 }
