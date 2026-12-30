@@ -19,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -938,6 +940,7 @@ private fun CloudBadge(text: String, color: Color, background: Color) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudMeetingDetailScreen(
     state: CloudV2UiState,
@@ -1008,7 +1011,10 @@ private fun CloudMeetingDetailScreen(
                         fontWeight = FontWeight.Bold,
                         color = IosColors.Text,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         CloudBadge(statusLabel(meeting.status), IosColors.Text, IosColors.Background)
                         CloudBadge(
                             when (meeting.summary_status) {
