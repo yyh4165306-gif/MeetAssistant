@@ -178,6 +178,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .transcript-line:last-child { border-bottom: 0; }
 .transcript-time { color: var(--muted); font-size: 12px; min-width: 48px; padding-top: 3px; }
 .transcript-text { flex: 1; white-space: pre-wrap; }
+.transcript-speaker { color: #007aff; font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 .summary-view h1, .summary-view h2, .summary-view h3 { margin: 15px 0 8px; }
 .summary-view h1 { font-size: 21px; }
 .summary-view h2 { font-size: 17px; }

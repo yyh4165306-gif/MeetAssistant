@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.asr import clean_text, is_no_speech, normalize_language, parse_language
 from app.config import Settings
+from app.diarization import DiarizationTurn, Diarizer, assign_speakers
 from app.main import create_app
 from app.summary import SummaryService, format_transcript
 
@@ -58,6 +59,45 @@ def test_summary_transcript_format_truncates() -> None:
     assert formatted == "[00:00] 大家好\n[01:05] 开始开会"
     truncated = format_transcript(segments, 10)
     assert "截断" in truncated
+
+
+def test_summary_transcript_format_includes_speaker_labels() -> None:
+    segments = [
+        {"start_ms": 0, "text": "大家好", "speaker_id": 1},
+        {"start_ms": 65_000, "text": "开始开会", "speaker_id": 2},
+        {"start_ms": 70_000, "text": "补充说明", "speaker_id": None},
+    ]
+    assert format_transcript(segments) == (
+        "[00:00] 说话人1：大家好\n"
+        "[01:05] 说话人2：开始开会\n"
+        "[01:10] 补充说明"
+    )
+
+
+def test_assign_speakers_uses_largest_overlap_and_nearest_fallback() -> None:
+    turns = [
+        DiarizationTurn(start_ms=0, end_ms=10_000, speaker_id=1),
+        DiarizationTurn(start_ms=10_000, end_ms=20_000, speaker_id=2),
+    ]
+    segments = [
+        {"id": 1, "start_ms": 0, "end_ms": 6_000},
+        {"id": 2, "start_ms": 7_000, "end_ms": 14_000},
+        {"id": 3, "start_ms": 25_000, "end_ms": 30_000},
+    ]
+    assert assign_speakers(segments, turns) == {1: 1, 2: 2, 3: 2}
+    assert assign_speakers(segments, []) == {}
+
+
+def test_diarizer_handles_disabled_and_missing_models(tmp_path: Path) -> None:
+    missing = make_settings(
+        tmp_path,
+        diarization_segmentation_model=str(tmp_path / "segmentation.onnx"),
+        diarization_embedding_model=str(tmp_path / "embedding.onnx"),
+    )
+    assert Diarizer(missing).configured() is False
+    assert Diarizer(missing).diarize_wav(tmp_path / "audio.wav").status == "model_missing"
+    disabled = make_settings(tmp_path, diarization_enabled=False)
+    assert Diarizer(disabled).diarize_wav(tmp_path / "audio.wav").status == "disabled"
 
 
 @pytest.mark.asyncio
@@ -255,6 +295,8 @@ def test_health_lists_models_and_summary(tmp_path: Path) -> None:
         assert health["status"] == "ok"
         assert health["models"] == []
         assert health["summary_configured"] is False
+        assert health["diarization_enabled"] is True
+        assert health["diarization_configured"] is False
 
 
 def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) -> None:

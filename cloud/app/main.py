@@ -18,6 +18,7 @@ from . import auth
 from .asr import ModelManager, SessionTranscriber, normalize_language
 from .config import Settings, load_settings
 from .db import MeetingDb, utc_now
+from .diarization import Diarizer, assign_speakers
 from .schemas import (
     CabinetAssignRequest,
     CabinetCreateRequest,
@@ -50,6 +51,7 @@ def _segment_event(saved: dict[str, Any]) -> dict[str, Any]:
         "text": saved.get("text", ""),
         "language": saved.get("language"),
         "model": saved.get("model"),
+        "speaker_id": saved.get("speaker_id"),
     }
 
 
@@ -75,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
     db = MeetingDb(cfg.db_path)
     model_manager = ModelManager(cfg.models_dir)
+    diarizer = Diarizer(cfg)
     summary_service = SummaryService(cfg)
     vector_service = VectorService(cfg)
     search_service = SearchService(db, vector_service, cfg)
@@ -85,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = cfg
     app.state.db = db
     app.state.model_manager = model_manager
+    app.state.diarizer = diarizer
     app.state.summary_service = summary_service
     app.state.vector_service = vector_service
     app.state.search_service = search_service
@@ -201,6 +205,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "summary_provider": cfg.summary_provider,
             "summary_model": cfg.summary_model,
             "summary_configured": summary_service.configured(),
+            "diarization_enabled": cfg.diarization_enabled,
+            "diarization_configured": diarizer.configured(),
+            "diarization_model": "pyannote-segmentation-3.0 + 3dspeaker-campplus-zh-cn-16k",
             "vector_enabled": cfg.vector_enabled,
             "embedding_model": cfg.embedding_model,
         }
@@ -402,6 +409,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         stopped=stopped,
                         interrupted=interrupted,
                         db=db,
+                        diarizer=diarizer,
                         summary_service=summary_service,
                         search_service=search_service,
                         cfg=cfg,
@@ -456,6 +464,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         meeting = get_accessible_meeting(meeting_id, account)
         meeting["audio_url"] = f"/api/v1/me/meetings/{meeting_id}/audio"
         meeting["is_owner"] = meeting.get("account_id") == account["id"]
+        meeting["speaker_count"] = len(
+            {
+                segment.get("speaker_id")
+                for segment in meeting.get("segments", [])
+                if segment.get("speaker_id") is not None
+            }
+        )
         return meeting
 
     @app.get("/api/v1/me/meetings/{meeting_id}/audio")
@@ -661,6 +676,7 @@ async def _finalize_meeting(
     stopped: bool,
     interrupted: bool,
     db: MeetingDb,
+    diarizer: Diarizer,
     summary_service: SummaryService,
     search_service: SearchService,
     cfg: Settings,
@@ -692,6 +708,45 @@ async def _finalize_meeting(
     )
     if session.transcriber.language:
         db.update_meeting(meeting_id, language=session.transcriber.language)
+
+    if diarizer.configured():
+        await _safe_send(websocket, {"type": "status", "stage": "diarizing"})
+        try:
+            meeting_for_speakers = db.get_meeting(meeting_id, include_segments=True) or {}
+            audio_file = meeting_for_speakers.get("audio_file")
+            audio_path = cfg.audio_dir / audio_file if audio_file else cfg.audio_dir / "__missing__"
+            transcript_segments = meeting_for_speakers.get("segments") or []
+            diarization = await asyncio.to_thread(
+                diarizer.diarize_wav,
+                audio_path,
+                transcript_segments,
+            )
+            if diarization.status == "ready":
+                assignments = diarization.assignments or assign_speakers(
+                    transcript_segments,
+                    diarization.turns,
+                )
+                updated = db.update_segment_speakers(meeting_id, assignments)
+                logger.info(
+                    "diarization finished id=%s mode=%s speakers=%d turns=%d assigned=%d elapsed_ms=%d",
+                    meeting_id,
+                    cfg.diarization_mode,
+                    diarization.speaker_count,
+                    len(diarization.turns),
+                    updated,
+                    diarization.elapsed_ms,
+                )
+            else:
+                logger.warning(
+                    "diarization skipped id=%s mode=%s status=%s error=%s",
+                    meeting_id,
+                    cfg.diarization_mode,
+                    diarization.status,
+                    diarization.error,
+                )
+        except Exception as error:  # noqa: BLE001 - speaker labels are optional
+            logger.exception("diarization failed id=%s", meeting_id)
+
     await _safe_send(websocket, {"type": "status", "stage": "summarizing"})
 
     meeting = db.get_meeting(meeting_id, include_segments=True) or {}
@@ -761,6 +816,7 @@ async def _finalize_meeting(
                     "text": segment.get("text", ""),
                     "language": segment.get("language"),
                     "model": segment.get("model"),
+                    "speaker_id": segment.get("speaker_id"),
                 }
                 for segment in transcript_segments
             ],

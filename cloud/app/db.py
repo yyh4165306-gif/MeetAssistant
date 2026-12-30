@@ -254,6 +254,20 @@ class MeetingDb:
             "speaker_id": speaker_id,
         }
 
+    def update_segment_speakers(self, meeting_id: str, assignments: dict[int, int]) -> int:
+        if not assignments:
+            return 0
+        rows = [
+            (int(speaker_id), int(segment_id), meeting_id)
+            for segment_id, speaker_id in assignments.items()
+        ]
+        with self.connect() as conn:
+            cursor = conn.executemany(
+                "UPDATE segments SET speaker_id = ? WHERE id = ? AND meeting_id = ?",
+                rows,
+            )
+            return cursor.rowcount
+
     def list_meetings(self, limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(

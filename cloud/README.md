@@ -22,6 +22,7 @@ cloud/
 │   └── admin/               # 管理后台
 ├── scripts/
 │   ├── download_models.py   # 下载并校验 ASR 模型（hf-mirror）
+│   ├── download_diarization.py # 下载并校验说话人分离模型
 │   └── download_llm.py      # 下载并校验 Qwen2.5-7B-Instruct GGUF（ModelScope）
 ├── Dockerfile               # 云端 API 镜像
 ├── Dockerfile.llama         # llama.cpp Vulkan 镜像（Ubuntu 26.04 软件包）
@@ -54,10 +55,14 @@ docker compose run --rm meeting-cloud \
 docker compose run --rm meeting-cloud \
   python scripts/download_embedding.py --models-dir /models
 
-# 5. 启动全部服务：云端 API + Qdrant + 本地 Qwen（Vulkan GPU）
+# 5. 下载并校验说话人分离模型（pyannote segmentation 3.0 + CAM++，约 29MB）
+docker compose run --rm meeting-cloud \
+  python scripts/download_diarization.py --models-dir /models
+
+# 6. 启动全部服务：云端 API + Qdrant + 本地 Qwen（Vulkan GPU）
 docker compose up -d --build
 
-# 6. 健康检查
+# 7. 健康检查
 curl http://127.0.0.1:20000/health
 ```
 
@@ -90,6 +95,14 @@ Android 云端正式版默认服务地址为 `http://192.168.1.23:20000`（可�
 - 客户端 `POST /api/v1/meetings` 可传 `language`（`zh`/`yue`/`en` 等）直接指定。
 
 模型文件全部落在 `cloud/models/`（已加入 `.gitignore`），每个文件下载后都做 SHA-256 校验。
+
+## 说话人识别（云端 Diarization）
+
+- 默认 `DIARIZATION_MODE=segments`：按每条转写片段提取 **3D-Speaker CAM++ 中文声纹**嵌入并聚类，约 30–60 秒完成 1 小时会议；可选 `DIARIZATION_MODE=full`：使用 **pyannote segmentation 3.0** + CAM++ 对整段录音做离线说话人聚类（更细但更慢）。
+- 手机端和网页控制台的转写详情会显示“说话人1 / 说话人2 …”，纪要提示词要求保留说话人归属，不把自动编号臆造成真实姓名。
+- 模型位于 `cloud/models/diarization/`（`segmentation.onnx` 与 `embedding.onnx`），可单独运行 `python scripts/download_diarization.py --models-dir /models` 下载校验。
+- 相关配置：`DIARIZATION_ENABLED=true`、`DIARIZATION_MODE=segments`、`DIARIZATION_CLUSTER_THRESHOLD=0.55`、`DIARIZATION_NUM_THREADS=6`、`DIARIZATION_MIN_SEGMENT_MS=800`、`DIARIZATION_MIN_DURATION_ON=0.6`、`DIARIZATION_MIN_DURATION_OFF=0.5`。
+- 说话人分离失败或模型缺失时不会阻断转写和纪要，只是不显示说话人标签；`/health` 返回 `diarization_enabled` 与 `diarization_configured`。
 
 ## 总结模型配置
 
@@ -158,7 +171,7 @@ SUMMARY_MODEL=deepseek-chat
 
 ## 生产运维建议
 
-- 数据目录：`cloud/data/`（SQLite `meetings.db`、`audio/*.wav`、Qdrant `qdrant/`）；模型目录：`cloud/models/`。
+- 数据目录：`cloud/data/`（SQLite `meetings.db`、`audio/*.wav`、Qdrant `qdrant/`）；模型目录：`cloud/models/`（ASR、Qwen、fastembed、diarization）。
   两者均通过 Compose bind mount 持久化到宿主机，请定期备份 `cloud/data/`，模型可从脚本重新下载。
 - 所有容器均设置 `restart: unless-stopped`，Docker 服务已设置开机自启；同时提供 systemd 单元确保开机时由 Docker Compose 拉起全部容器（不在宿主机直接运行应用进程）：
   ```bash

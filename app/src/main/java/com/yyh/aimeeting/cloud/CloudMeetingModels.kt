@@ -24,6 +24,7 @@ data class CloudTranscriptSegment(
     val startMs: Long,
     val endMs: Long,
     val text: String,
+    val speakerId: Int? = null,
 )
 
 /** In-memory state observed by the minimal-mode UI. */
@@ -94,6 +95,7 @@ data class CloudSegmentDto(
     val start_ms: Long = 0L,
     val end_ms: Long = 0L,
     val text: String = "",
+    val speaker_id: Int? = null,
     val language: String? = null,
     val model: String? = null,
 )
@@ -109,6 +111,7 @@ data class CloudWsEvent(
     val start_ms: Long? = null,
     val end_ms: Long? = null,
     val text: String? = null,
+    val speaker_id: Int? = null,
     val language: String? = null,
     val summary: String? = null,
     val summary_status: String? = null,

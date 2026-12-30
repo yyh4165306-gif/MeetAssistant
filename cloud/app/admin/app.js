@@ -320,6 +320,8 @@
     const meeting = currentDetail;
     if (!meeting) return;
     const owner = !!meeting.is_owner;
+    const speakerCount = meeting.speaker_count
+      || new Set((meeting.segments || []).map((segment) => segment.speaker_id).filter((id) => id != null)).size;
     const cabinetOptions = ['<option value="">未归档</option>']
       .concat(cabinets.map((cabinet) => `<option value="${escapeHtml(cabinet.id)}" ${meeting.cabinet_id === cabinet.id ? 'selected' : ''}>${escapeHtml(cabinet.name)}</option>`))
       .join('');
@@ -336,6 +338,7 @@
           <span>${formatTime(meeting.created_at)}</span>
           <span>时长 ${formatDuration(meeting.duration_ms)}</span>
           <span>${meeting.segment_count || 0} 段转写</span>
+          ${speakerCount ? `<span class="badge">${speakerCount} 位说话人</span>` : ''}
           ${meeting.visibility === 'public' ? '<span class="badge ok">已共享公共空间</span>' : '<span class="badge">私有</span>'}
           ${meeting.cabinet_name ? `<span class="badge folder">📁 ${escapeHtml(meeting.cabinet_name)}</span>` : ''}
           ${meeting.oa_task_id ? `<span class="badge ok">OA ${escapeHtml(meeting.oa_task_id)}</span>` : ''}
@@ -378,7 +381,7 @@
       container.innerHTML = segments.length ? segments.map((segment) => `
         <div class="transcript-line">
           <div class="transcript-time">${formatDuration(segment.start_ms)}</div>
-          <div class="transcript-text">${escapeHtml(segment.text)}</div>
+          <div class="transcript-text">${segment.speaker_id != null ? `<div class="transcript-speaker">说话人${escapeHtml(String(segment.speaker_id))}</div>` : ''}${escapeHtml(segment.text)}</div>
         </div>`).join('') : '<p class="muted">暂无转写内容</p>';
     } else {
       container.innerHTML = meeting.summary_markdown
