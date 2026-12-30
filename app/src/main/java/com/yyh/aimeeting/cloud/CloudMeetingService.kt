@@ -670,7 +670,7 @@ class CloudMeetingService : Service() {
     companion object {
         private const val TAG = "CloudMeetingService"
         private const val TIMER_INTERVAL_MS = 1_000L
-        private const val STOP_TIMEOUT_MS = 300_000L
+        private const val STOP_TIMEOUT_MS = 900_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val STOP_JSON = """{"type":"stop"}"""
         private const val PAUSE_JSON = """{"type":"pause"}"""

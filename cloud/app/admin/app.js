@@ -78,48 +78,28 @@
   }
 
   function renderMarkdown(markdown) {
-    const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
-    const html = [];
-    let listType = null;
-    let tableRows = [];
-    function inline(text) {
-      let out = escapeHtml(text);
-      out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-      return out;
+    const source = String(markdown || "");
+    if (window.marked) {
+      const html = window.marked.parse(source, { gfm: true, breaks: true });
+      const clean = window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+      return clean
+        .replace(/<table>/g, '<div class="table-scroll"><table>')
+        .replace(/<\/table>/g, '</table></div>');
     }
-    function closeList() { if (listType) { html.push(`</${listType}>`); listType = null; } }
-    function flushTable() {
-      if (!tableRows.length) return;
-      const rows = tableRows.filter((row) => !/^\s*\|?\s*:?-{2,}/.test(row));
-      if (rows.length) {
-        html.push('<table>');
-        rows.forEach((row, index) => {
-          const cells = row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
-          const tag = index === 0 ? 'th' : 'td';
-          html.push('<tr>' + cells.map((cell) => `<${tag}>${inline(cell)}</${tag}>`).join('') + '</tr>');
-        });
-        html.push('</table>');
-      }
-      tableRows = [];
+    return escapeHtml(source).replace(/\n/g, "<br>");
+  }
+
+  function plainPreview(markdown) {
+    const source = String(markdown || "").trim();
+    if (!source) return "";
+    if (window.marked) {
+      const html = window.marked.parse(source, { gfm: true, breaks: true });
+      const clean = window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+      const container = document.createElement("div");
+      container.innerHTML = clean;
+      return (container.textContent || "").replace(/\s+/g, " ").trim();
     }
-    for (const rawLine of lines) {
-      const line = rawLine.trimEnd();
-      if (/^\s*\|.*\|\s*$/.test(line)) { closeList(); tableRows.push(line); continue; }
-      flushTable();
-      if (!line.trim()) { closeList(); continue; }
-      const heading = line.match(/^(#{1,4})\s+(.*)$/);
-      if (heading) { closeList(); const level = Math.min(3, heading[1].length); html.push(`<h${level}>${inline(heading[2])}</h${level}>`); continue; }
-      const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-      if (bullet) { if (listType !== 'ul') { closeList(); html.push('<ul>'); listType = 'ul'; } html.push(`<li>${inline(bullet[1])}</li>`); continue; }
-      const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
-      if (ordered) { if (listType !== 'ol') { closeList(); html.push('<ol>'); listType = 'ol'; } html.push(`<li>${inline(ordered[1])}</li>`); continue; }
-      closeList();
-      html.push(`<p>${inline(line)}</p>`);
-    }
-    flushTable(); closeList();
-    return html.join('\n');
+    return source.replace(/[#*`|>\-]/g, " ").replace(/\s+/g, " ").trim();
   }
 
   async function api(path, options = {}) {
@@ -315,7 +295,7 @@
             ${summaryBadge(meeting.summary_status)}
             ${cabinetBadge}${publicBadge}${oaBadge}${matchBadge}
           </div>
-          <div class="preview">${escapeHtml(meeting.snippet || meeting.summary_preview || '暂无纪要')}</div>
+          <div class="preview">${escapeHtml(plainPreview(meeting.snippet || meeting.summary_preview || '') || '暂无纪要')}</div>
           <div class="foot">
             <span>${formatTime(meeting.created_at)}</span>
             <span>${formatDuration(meeting.duration_ms)} · ${meeting.segment_count || 0} 段</span>

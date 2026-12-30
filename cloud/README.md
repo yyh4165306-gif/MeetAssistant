@@ -167,3 +167,7 @@ docker run --rm -v "$PWD/tests:/app/tests:ro" -e PYTHONPATH=/app \
   -e MEETING_DATA_DIR=/tmp/data -e MEETING_MODELS_DIR=/tmp/models \
   meetassistant-cloud:test sh -c "pip install -q pytest pytest-asyncio && pytest -q"
 ```
+
+## Markdown 渲染
+
+网页控制台使用开源 `marked`（MIT）解析 GFM（含表格）并使用 `DOMPurify`（Apache-2.0/MPL-2.0）净化 HTML，文件位于 `app/admin/vendor/`（离线本地加载）。Android 端使用 `Markwon` core + `ext-tables`（Apache-2.0）渲染会议纪要表格。
