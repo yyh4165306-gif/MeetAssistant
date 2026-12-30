@@ -2,32 +2,38 @@
 
 独立的 Android 端侧会议记录应用（从 ai-phone 仓库拆分），目标设备为三星 Galaxy S23 Ultra（港版，Android 17），免 Root。默认在手机本地完成录音、转写、说话人分离、会议纪要；也可以开启“极简模式”，把录音实时发送到自建 Docker 云端服务，由云端完成实时转写、录音存储和会议纪要，并通过管理后台查看每次会议。
 
-## 下载与安装
+## 分支与构建产物
 
-每次推送到 `main`，GitHub Actions 会自动构建并发布：
+| 分支 | 用途 | 构建 | APK 包名 | 发布标签 / 资产 |
+|---|---|---|---|---|
+| `main` | 探索分支 | `assembleLocalRelease` | `com.yyh.aimeeting` | `ci-latest` / `ai-meeting.apk` |
+| `debug` | 本地推理调试/预览 | `assembleLocalDebug` | `com.yyh.aimeeting.debug` | `debug-latest` / `meet-assistant-debug.apk` |
+| `release` | 云端正式版（iOS 风格极简界面） | `assembleCloudRelease` | `com.yyh.aimeeting.cloud` | `cloud-latest` / `meet-assistant-cloud.apk` |
 
-- 固定下载地址：[ai-meeting.apk](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk)
-- 校验文件：[ai-meeting.apk.sha256](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk.sha256)
+- 云端正式版：[meet-assistant-cloud.apk](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/cloud-latest/meet-assistant-cloud.apk)
+- 本地推理调试版：[meet-assistant-debug.apk](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/debug-latest/meet-assistant-debug.apk)
+- 探索版：[ai-meeting.apk](https://github.com/yyh4165306-gif/MeetAssistant/releases/download/ci-latest/ai-meeting.apk)
 - 构建历史：[Actions](https://github.com/yyh4165306-gif/MeetAssistant/actions)
 
 APK 使用独立发布签名，后续版本可直接覆盖升级；本地签名密钥在 `.secrets/release.keystore`（不会提交到仓库，请自行备份）。
 
-## 云端极简模式（Docker）
+## 云端正式版（Docker）
 
 `cloud/` 目录提供基于 Docker Compose 的云端服务：
 
-- 手机端首页可切换“极简模式”，开启后首页只保留“开始会议”按钮；
-- 手机通过 WebSocket 把 16kHz PCM 实时发送到云端，云端使用本地 sherpa-onnx 模型自动选择 ASR 模型进行实时转写；
-- 云端保存每次会议的 WAV 录音、转写分段和会议纪要；
-- 总结模型支持云端 DeepSeek，也支持本地离线千问 7B（llama.cpp Vulkan，已验证 RX580 显卡）；长转写自动分段总结再合并；
-- 管理后台 `/admin/` 可查看每次会议的摘要、转写全文、播放/下载录音。
+- **云端正式版 App**（`release` 分支 / `cloud` flavor）：iOS 风格极简首页，仅一个“开始记录”大按钮；左上角抽屉显示设备验证码、会议记录、文件柜和公共空间；会议详情支持录音、转写、纪要、共享到公共空间、生成 OA 待办（模拟）、移动/删除文件柜和 AI 自动归档。
+- **设备账号与验证码**：账号采用设备唯一信息（ANDROID_ID + 本机随机密钥），后端生成验证码；网页控制台 `/admin/` 使用该验证码登录查看本设备相关会议；登录模块独立，预留 OA 一键登录/账号密码登录扩展。
+- **实时转写**：手机通过 WebSocket 把 16kHz PCM 实时发送到云端，云端使用本地 sherpa-onnx 模型自动选择 ASR 模型（SenseVoice / 粤语 / 中文等）。
+- **文件柜与检索**：会议可手动归档或由 AI 自动放入文件柜；搜索优先关键词匹配，支持空格多关键词、`-关键词` 排除、`"强匹配"` 精确短语；结合 Qdrant 向量库和本地 BGE-small-zh 向量模型做近似词语语义查找，强匹配时先过滤强匹配结果再做向量查找。
+- **录音与纪要**：云端保存每次会议的 WAV 录音、转写分段和会议纪要；总结支持云端 DeepSeek 或本地离线千问 7B（llama.cpp Vulkan，已验证 RX580 显卡），长转写自动分段 map-reduce 汇总。
+- **公共共享与 OA**：会议可共享到全员公共空间（后续扩展部门/跨部门/职位可见范围）；OA 待办生成当前为模拟成功并保存任务号。
 
 部署步骤与模型下载见 [cloud/README.md](cloud/README.md)。
 
 ## 功能
 
 - **实时转写**：录音过程中边录边转写，会议控制页显示最近段落和流式部分文本，进度持续保存到 `live_transcript.json`；停止时只收尾当前语句，已完成的结果直接复用，仅对队列溢出、引擎失败或进程中断留下的时间缺口补转写，不再整段重转。
-- **云端极简模式**：普通模式首页“云端极简模式”卡片可配置云端地址/设备令牌、测试连接并开启极简模式；极简模式下仅显示开始会议按钮，录音由 `CloudMeetingService` 通过 WebSocket 实时上传，结束后展示云端生成的纪要。
+- **云端极简模式（本地调试版）**：普通模式首页保留“云端极简模式”卡片；调试版可通过它预览云端流程。云端正式版则只提供 iOS 风格极简界面。
 - **方言/口音与档位**：
   - 旗舰档：Fun-ASR-Nano 全国方言模型（约 265MB），支持吴语、粤语、闽语、客家话、赣语、湘语、晋语 7 大方言及 26 个地区口音（河南、陕西、湖北、四川、重庆、云南、贵州、广东、广西、河北、天津、山东、安徽、南京、江苏、杭州、甘肃、宁夏等）。
   - 中端档：普通话轻量流式模型（约 62MB）、粤语 Wenet CTC（约 117MB）、四川口音兼容 Paraformer（约 78MB，非专门四川话声学模型）。

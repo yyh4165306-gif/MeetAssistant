@@ -3,3 +3,5 @@ uvicorn[standard]>=0.34,<1.0
 httpx>=0.28,<1.0
 numpy>=2.0,<3.0
 sherpa-onnx==2.0.4
+fastembed>=0.4,<2.0
+qdrant-client==1.12.1

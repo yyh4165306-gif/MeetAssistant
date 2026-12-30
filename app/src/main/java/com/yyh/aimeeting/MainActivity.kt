@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yyh.aimeeting.cloudv2.CloudV2Root
+import com.yyh.aimeeting.cloudv2.CloudV2ViewModel
 import com.yyh.aimeeting.meeting.MeetingNotification
 import com.yyh.aimeeting.meeting.MeetingRepository
 import com.yyh.aimeeting.ui.meeting.MeetingDetailScreen
@@ -32,6 +35,11 @@ class MainActivity : ComponentActivity() {
         navigationIntents.value = consumeNavigationIntent(intent)
         setContent {
             AiMeetingTheme {
+                if (BuildConfig.APP_EDITION == "cloud") {
+                    val cloudViewModel: CloudV2ViewModel = viewModel()
+                    CloudV2Root(viewModel = cloudViewModel)
+                    return@AiMeetingTheme
+                }
                 val snackbarHostState = remember { SnackbarHostState() }
                 var route by rememberSaveable { mutableStateOf(ROUTE_HOME) }
                 val navigationIntent by navigationIntents.collectAsStateWithLifecycle()

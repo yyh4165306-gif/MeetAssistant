@@ -10,6 +10,12 @@
 - 省电：非会议期间禁止前台服务、麦克风、轮询、WebSocket、常驻通知；模型只在用户点击下载时联网，必须校验 SHA-256；音频/转写/纪要只存 `noBackupFilesDir`，不写公共存储。
 - 不把音频发送到云端，只发送转写文本生成纪要。
 
+## 分支约定
+- `main`：探索分支，持续尝试新功能。
+- `debug`：本地推理调试/预览版，CI 构建 `assembleLocalDebug`，发布 `debug-latest` / `meet-assistant-debug.apk`，包名 `com.yyh.aimeeting.debug`。
+- `release`：云端正式版，CI 构建 `assembleCloudRelease`，发布 `cloud-latest` / `meet-assistant-cloud.apk`，包名 `com.yyh.aimeeting.cloud`。
+- 改版先在 `debug` 分支开发，完成后合并到 `release` 发布。
+
 ## 当前已实现
 - **实时转写**：`MeetingAudioRecorder` 每 ~100ms 回调 PCM；`MeetingLiveTranscriber` 单 worker + Channel(512)：
   - 普通话：`SherpaOnlineAsrEngine` 流式，partial + endpoint，最长 15s 段。
@@ -24,6 +30,7 @@
   - `MeetingModelKind` 与 `MeetingDialect` 分离，`MeetingMeta.modelKind` 持久化；默认按 RAM 自动选旗舰/中端，可手动切换并存 DataStore。
 - **纪要/详情**：`MeetingSummaryService` 用会议 AI 配置生成 Markdown；`MeetingDetailScreen` 支持 Markdown 预览、转写、重命名说话人、重新生成、旗舰模型重新转写、删除音频/会议。
 - **云端极简模式**：`cloud/` 为 Docker 云端服务（FastAPI + SQLite + sherpa-onnx 本地模型自动路由 + llama.cpp Vulkan 本地千问 7B 或 DeepSeek 总结 + `/admin/` 管理后台）。手机首页“云端极简模式”卡片配置服务地址/设备令牌并切换极简模式；开启后仅显示“开始会议”按钮，`CloudMeetingService` 通过 WebSocket 上传 16kHz PCM，云端实时转写、保存 WAV、生成纪要，管理后台查看每次会议摘要/转写/录音。
+- 云端正式版（`release`/`cloud` flavor）：iOS 风格极简首页（仅开始记录按钮 + 抽屉），抽屉显示验证码/会议记录/文件柜/公共空间；设备唯一账号（X-Device-Id/Secret + 验证码）、独立验证码登录模块、会议详情录音/转写/纪要、公共空间共享、OA 待办 mock、文件柜手动/AI 自动归档、关键词+强匹配+排除+多词搜索与 Qdrant/fastembed 向量语义检索。
 - 现有 JVM 测试通过；构建：`./gradlew testDebugUnitTest` / `./gradlew assembleRelease`。CI workflow 已建并配置签名 Secrets（`.github/workflows/android.yml`，资产 `ai-meeting.apk`，固定 `ci-latest` release）。
 
 ## 真机状态与待办

@@ -28,6 +28,16 @@ class Settings:
     models_dir: Path = Path("/models")
     admin_token: str = "change-me"
     device_token: str = ""
+    session_secret: str = "change-session-secret"
+
+    # Vector search: Qdrant + local fastembed (BGE-small-zh-v1.5)
+    vector_enabled: bool = True
+    qdrant_url: str = "http://qdrant:6333"
+    qdrant_collection: str = "meeting_chunks"
+    embedding_model: str = "BAAI/bge-small-zh-v1.5"
+    embedding_cache_dir: str = "/models/fastembed"
+    embedding_dim: int = 512
+    auto_file_min_score: float = 0.35
 
     # summary provider: deepseek | ollama | openai | none
     summary_provider: str = "deepseek"
@@ -69,6 +79,14 @@ def load_settings() -> Settings:
         models_dir=models_dir,
         admin_token=os.getenv("ADMIN_TOKEN", "change-me"),
         device_token=os.getenv("DEVICE_TOKEN", ""),
+        session_secret=os.getenv("SESSION_SECRET", "change-session-secret"),
+        vector_enabled=_env_bool("VECTOR_ENABLED", True),
+        qdrant_url=os.getenv("QDRANT_URL", "http://qdrant:6333"),
+        qdrant_collection=os.getenv("QDRANT_COLLECTION", "meeting_chunks"),
+        embedding_model=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5"),
+        embedding_cache_dir=os.getenv("EMBEDDING_CACHE_DIR", "/models/fastembed"),
+        embedding_dim=_env_int("EMBEDDING_DIM", 512),
+        auto_file_min_score=float(os.getenv("AUTO_FILE_MIN_SCORE", "0.35")),
         summary_provider=os.getenv("SUMMARY_PROVIDER", "deepseek").strip().lower(),
         summary_base_url=os.getenv("SUMMARY_BASE_URL", "https://api.deepseek.com/v1"),
         summary_api_key=os.getenv("SUMMARY_API_KEY", ""),
