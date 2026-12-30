@@ -94,3 +94,8 @@ cloud/                           # Docker 云端服务（FastAPI + SQLite + 管�
 - 会议纪要发送到配置的 Base URL；不发送音频。
 - 实时转写段落先不带说话人标签，详情页按说话人分离结果对齐。
 - 音频/转写/纪要存应用私有目录，不写公共存储。
+
+## 第三方开源组件（Markdown 渲染）
+
+- Android：`io.noties.markwon:core:4.6.2` + `io.noties.markwon:ext-tables:4.6.2`（Apache-2.0），替换原有自研渲染，支持 GFM 表格。
+- 网页控制台：`marked` 18.4.5（MIT，`cloud/app/admin/vendor/marked.js`）+ `DOMPurify` 3.5.2（Apache-2.0/MPL-2.0，`cloud/app/admin/vendor/purify.min.js`），本地 vendored，不依赖外部 CDN；表格增加横向滚动容器。

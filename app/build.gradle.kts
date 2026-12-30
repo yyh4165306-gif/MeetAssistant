@@ -116,6 +116,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Open-source Markdown renderer (Apache-2.0) with GFM table support.
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-tables:4.6.2")
 
     // On-device streaming ASR. The AAR bundles onnxruntime; do not add it separately.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.3@aar")
