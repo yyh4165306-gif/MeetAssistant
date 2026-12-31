@@ -76,6 +76,9 @@ def _account_payload(account: dict[str, Any]) -> DeviceAccountResponse:
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
     db = MeetingDb(cfg.db_path)
+    migrated_codes = auth.migrate_verification_codes(db)
+    if migrated_codes:
+        logger.info("migrated %d verification codes to 2 digits", migrated_codes)
     model_manager = ModelManager(cfg.models_dir)
     diarizer = Diarizer(cfg)
     summary_service = SummaryService(cfg)
@@ -433,6 +436,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/me/profile")
     async def me_profile(account: dict[str, Any] = Depends(require_account)) -> dict[str, Any]:
         account = db.get_account_by_id(account["id"]) or account
+        account = auth.ensure_account_code(db, account)
         own = db.list_account_meetings(account["id"], limit=1000)
         return {
             "account": _account_payload(account).model_dump(),

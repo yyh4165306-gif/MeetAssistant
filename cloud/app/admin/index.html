@@ -11,9 +11,9 @@
     <div class="login-card">
       <div class="login-logo">M</div>
       <h1>会议助手</h1>
-      <p class="login-sub">输入手机端抽屉菜单中的验证码，查看并整理你的会议记录</p>
+      <p class="login-sub">输入手机端抽屉菜单中的 2 位验证码，查看并整理你的会议记录</p>
       <form id="login-form">
-        <input id="code-input" type="text" placeholder="设备验证码" autocomplete="one-time-code" maxlength="16" autocapitalize="characters">
+        <input id="code-input" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="2 位数字验证码" autocomplete="one-time-code" maxlength="2">
         <button type="submit" class="primary-btn">验证并进入</button>
       </form>
       <p id="login-error" class="error"></p>
@@ -43,7 +43,7 @@
           <div class="avatar">📱</div>
           <div class="profile-info">
             <div id="profile-name" class="profile-name">我的设备</div>
-            <div class="profile-code">验证码：<strong id="profile-code">------</strong></div>
+            <div class="profile-code">验证码：<strong id="profile-code">--</strong></div>
           </div>
         </div>
         <nav class="nav-section">

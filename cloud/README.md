@@ -134,7 +134,7 @@ SUMMARY_MODEL=deepseek-chat
 ## 账号、验证码与网页控制台
 
 - 账号统一使用设备唯一信息：Android 端以 `ANDROID_ID` 作为 `device_id`，并生成随机 `device_secret` 持久化；所有设备请求携带 `X-Device-Id` / `X-Device-Secret`。
-- `POST /api/v1/auth/device` 首次注册即返回 8 位设备验证码；手机端抽屉菜单展示该验证码（并支持复制/刷新）。
+- `POST /api/v1/auth/device` 首次注册即返回 2 位数字设备验证码（10–99，仅面向局域网使用；后续对外开放前会做安全加固）；已有旧版长验证码会在服务启动时自动迁移为 2 位数字。手机端抽屉菜单展示该验证码（并支持复制/刷新），同时展示局域网管理面板地址。
 - 网页控制台通过 `POST /api/v1/auth/code-login` 用验证码换取 Bearer 会话令牌（HMAC 签名，7 天有效），后续调用 `/api/v1/me/*`。
 - 登录逻辑独立在 `app/auth.py`，后续可增加 OA 一键登录 / 账号密码登录 Provider。
 - 兼容旧版 `X-Device-Token`（`DEVICE_TOKEN`）静态令牌，方便旧调试版过渡。

@@ -50,6 +50,28 @@ def test_helpers_clean_sensevoice_tokens() -> None:
     assert clean_text("<|nospeech|>") == ""
 
 
+def test_verification_codes_are_two_digits_and_legacy_codes_migrate(tmp_path: Path) -> None:
+    from app import auth
+    from app.db import MeetingDb
+
+    db = MeetingDb(tmp_path / "data" / "meetings.db")
+    legacy = db.create_account(
+        device_id="legacy-account",
+        device_secret_hash=auth.hash_secret("secret-12345678"),
+        verification_code="N4X5GN4Z",
+        device_name="旧设备",
+    )
+    assert auth.generate_verification_code().isdigit()
+    assert len(auth.generate_verification_code()) == 2
+    assert auth.migrate_verification_codes(db) == 1
+    migrated = db.get_account_by_id(legacy["id"])
+    assert migrated is not None
+    code = migrated["verification_code"]
+    assert len(code) == 2 and code.isdigit()
+    assert auth.login_with_code(db, code)["id"] == legacy["id"]
+    assert auth.login_with_code(db, "N4X5GN4Z") is None
+
+
 def test_summary_transcript_format_truncates() -> None:
     segments = [
         {"start_ms": 0, "text": "大家好"},
@@ -315,7 +337,9 @@ def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) ->
         )
         assert registered.status_code == 200
         code = registered.json()["verification_code"]
-        assert len(code) == 8
+        assert len(code) == 2
+        assert code.isdigit()
+        assert 10 <= int(code) <= 99
         wrong = client.post(
             "/api/v1/auth/device",
             json={"device_id": "device-abc-12345", "device_secret": "wrong-secret-999"},
@@ -425,7 +449,7 @@ def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) ->
         )
         assert audio.status_code == 200
         assert audio.content[:4] == b"RIFF"
-        invalid = client.post("/api/v1/auth/code-login", json={"code": "BADCODE1"})
+        invalid = client.post("/api/v1/auth/code-login", json={"code": "00"})
         assert invalid.status_code == 401
 
 

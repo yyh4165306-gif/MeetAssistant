@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -11,7 +12,9 @@ import time
 from .db import MeetingDb
 from .config import Settings
 
-CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+CODE_MIN = 10
+CODE_MAX = 99
+TWO_DIGIT_CODE = re.compile(r"^\d{2}$")
 
 
 class AuthError(Exception):
@@ -22,8 +25,65 @@ def hash_secret(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
-def generate_verification_code(length: int = 8) -> str:
-    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(length))
+def is_two_digit_code(code: str | None) -> bool:
+    return bool(TWO_DIGIT_CODE.fullmatch((code or "").strip()))
+
+
+def generate_verification_code() -> str:
+    """Returns a two-digit numeric code (10–99); LAN-only deployment."""
+    return str(secrets.randbelow(CODE_MAX - CODE_MIN + 1) + CODE_MIN)
+
+
+def _available_codes(db: MeetingDb) -> list[str]:
+    used = {
+        str(account.get("verification_code") or "")
+        for account in db.list_accounts()
+    }
+    return [str(number) for number in range(CODE_MIN, CODE_MAX + 1) if str(number) not in used]
+
+
+def _allocate_unique_code(db: MeetingDb) -> str:
+    available = _available_codes(db)
+    if not available:
+        raise AuthError("2 位验证码已全部占用，无法创建新账号")
+    return secrets.choice(available)
+
+
+def ensure_account_code(db: MeetingDb, account: dict) -> dict:
+    if is_two_digit_code(account.get("verification_code")):
+        return account
+    try:
+        code = _allocate_unique_code(db)
+    except AuthError:
+        return account
+    db.update_account_verification_code(account["id"], code)
+    return db.get_account_by_id(account["id"]) or account
+
+
+def migrate_verification_codes(db: MeetingDb) -> int:
+    """Upgrades legacy multi-character verification codes to unique 2-digit codes."""
+    accounts = db.list_accounts()
+    used = {
+        str(account.get("verification_code") or "")
+        for account in accounts
+        if is_two_digit_code(account.get("verification_code"))
+    }
+    migrated = 0
+    for account in accounts:
+        if is_two_digit_code(account.get("verification_code")):
+            continue
+        available = [
+            str(number)
+            for number in range(CODE_MIN, CODE_MAX + 1)
+            if str(number) not in used
+        ]
+        if not available:
+            break
+        code = secrets.choice(available)
+        db.update_account_verification_code(account["id"], code)
+        used.add(code)
+        migrated += 1
+    return migrated
 
 
 def register_device(
@@ -45,10 +105,11 @@ def register_device(
         if not hmac.compare_digest(existing["device_secret_hash"], secret_hash):
             raise AuthError("设备密钥不匹配")
         db.touch_account(existing["id"], device_name=device_name, device_model=device_model)
-        return db.get_account_by_id(existing["id"]) or existing
+        updated = db.get_account_by_id(existing["id"]) or existing
+        return ensure_account_code(db, updated)
     for _ in range(12):
-        code = generate_verification_code()
         try:
+            code = _allocate_unique_code(db)
             return db.create_account(
                 device_id=device_id,
                 device_secret_hash=secret_hash,
@@ -65,13 +126,14 @@ def ensure_legacy_account(db: MeetingDb) -> dict:
     existing = db.get_account_by_device_id("legacy-device")
     if existing is not None:
         db.touch_account(existing["id"])
-        return db.get_account_by_id(existing["id"]) or existing
+        updated = db.get_account_by_id(existing["id"]) or existing
+        return ensure_account_code(db, updated)
     for _ in range(12):
         try:
             return db.create_account(
                 device_id="legacy-device",
                 device_secret_hash="",
-                verification_code=generate_verification_code(),
+                verification_code=_allocate_unique_code(db),
                 device_name="旧版设备",
                 device_model="legacy",
             )
@@ -81,8 +143,8 @@ def ensure_legacy_account(db: MeetingDb) -> dict:
 
 
 def login_with_code(db: MeetingDb, code: str) -> dict | None:
-    normalized = (code or "").strip().upper()
-    if not normalized:
+    normalized = (code or "").strip()
+    if not is_two_digit_code(normalized):
         return None
     return db.get_account_by_code(normalized)
 
