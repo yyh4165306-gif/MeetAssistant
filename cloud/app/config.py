@@ -36,6 +36,7 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     data_dir: Path = Path("/data")
     models_dir: Path = Path("/models")
+    public_base_url: str = "http://192.168.1.23:20000"
     admin_token: str = "change-me"
     device_token: str = ""
     session_secret: str = "change-session-secret"
@@ -93,6 +94,10 @@ class Settings:
     def audio_dir(self) -> Path:
         return self.data_dir / "audio"
 
+    @property
+    def upload_dir(self) -> Path:
+        return self.data_dir / "upload"
+
 
 def load_settings() -> Settings:
     data_dir = Path(os.getenv("MEETING_DATA_DIR", "/data"))
@@ -100,6 +105,7 @@ def load_settings() -> Settings:
     return Settings(
         data_dir=data_dir,
         models_dir=models_dir,
+        public_base_url=os.getenv("PUBLIC_BASE_URL", "http://192.168.1.23:20000").rstrip("/"),
         admin_token=os.getenv("ADMIN_TOKEN", "change-me"),
         device_token=os.getenv("DEVICE_TOKEN", ""),
         session_secret=os.getenv("SESSION_SECRET", "change-session-secret"),

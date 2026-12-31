@@ -75,6 +75,15 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .login-card input:focus { border-color: var(--primary); background: #fff; }
 .login-card .primary-btn { width: 100%; padding: 13px; font-size: 16px; border-radius: 14px; }
 .login-card #public-enter-btn { margin-top: 10px; padding: 11px 12px; font-size: 13px; border-radius: 14px; }
+.download-card {
+  margin-top: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 16px;
+  background: var(--panel-soft); display: flex; align-items: center; gap: 14px; text-align: left;
+}
+.download-qr { width: 112px; height: 112px; border-radius: 10px; background: #fff; padding: 4px; flex-shrink: 0; }
+.download-info { min-width: 0; }
+.download-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.download-link { display: block; font-size: 12px; color: var(--primary); text-decoration: none; word-break: break-all; line-height: 1.4; }
+.download-hint { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
 .login-foot { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.5; }
 
 .app { display: flex; flex-direction: column; height: 100%; }

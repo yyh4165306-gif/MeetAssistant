@@ -321,6 +321,32 @@ def test_health_lists_models_and_summary(tmp_path: Path) -> None:
         assert health["diarization_configured"] is False
 
 
+def test_public_apk_download_and_qr(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, public_base_url="http://192.168.1.23:20000")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        info = client.get("/api/v1/public/app-download")
+        assert info.status_code == 200
+        assert info.json()["download_url"] == "http://192.168.1.23:20000/upload/meeting.apk"
+        assert info.json()["exists"] is False
+        assert client.get("/upload/meeting.apk").status_code == 404
+
+        fake_apk = b"PK\x03\x04fake-meeting-apk"
+        (settings.upload_dir / "meeting.apk").write_bytes(fake_apk)
+        info = client.get("/api/v1/public/app-download").json()
+        assert info["exists"] is True
+        assert info["size_bytes"] == len(fake_apk)
+        download = client.get("/upload/meeting.apk")
+        assert download.status_code == 200
+        assert download.content == fake_apk
+        assert download.headers["content-type"].startswith("application/vnd.android.package-archive")
+
+        qr = client.get("/api/v1/public/app-qr.svg")
+        assert qr.status_code == 200
+        assert qr.headers["content-type"].startswith("image/svg+xml")
+        assert b"<svg" in qr.content
+
+
 def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) -> None:
     settings = make_settings(tmp_path)
     app = create_app(settings)
