@@ -151,6 +151,18 @@ data class V2AutoFileResponse(
 )
 
 @Serializable
+data class V2AppUpdateInfo(
+    val available: Boolean = false,
+    val version_code: Int = 0,
+    val version_name: String = "",
+    val download_url: String = "",
+    val size_bytes: Long = 0L,
+    val sha256: String = "",
+    val notes: String = "",
+    val published_at: String? = null,
+)
+
+@Serializable
 data class V2OaTaskResponse(
     val ok: Boolean = false,
     val task_id: String? = null,

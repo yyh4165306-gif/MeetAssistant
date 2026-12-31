@@ -138,6 +138,7 @@ SUMMARY_MODEL=deepseek-chat
 - 网页控制台通过 `POST /api/v1/auth/code-login` 用验证码换取 Bearer 会话令牌（HMAC 签名，7 天有效），后续调用 `/api/v1/me/*`。
 - 网页控制台支持游客访问：不输入验证码（或点击“仅进入公共空间”）只展示公共空间；输入设备码后展示私有空间（本设备会议、文件柜）和公共空间。公共空间列表/详情/录音使用 `/api/v1/public/meetings*` 接口，无需设备码，且只返回 `visibility=public` 的会议。
 - 登录页提供 Android 客户端下载二维码与地址 `http://<PUBLIC_BASE_URL>/upload/meeting.apk`；把最新 APK 复制到宿主机 `cloud/data/upload/meeting.apk` 即可（`PUBLIC_BASE_URL` 默认 `http://192.168.1.23:20000`，二维码由服务端 `segno` 动态生成，`/api/v1/public/app-download` 返回下载信息）。
+- App 更新检测（`/api/v1/public/app-update`）：读取 `cloud/data/upload/app-update.json`（含 `version_code`、`version_name`、`sha256`、`size_bytes`、`notes`、`published_at`）并与 `meeting.apk` 配套发布；Android 云端版启动及抽屉“应用更新”会对比 `versionCode`，发现新版本后下载 APK、校验 SHA-256/包名/版本号并调起系统安装程序。原生 Android 代码不支持安全热更新，因此采用 APK 更新方式；首次安装需允许“安装未知应用”。
 - 登录逻辑独立在 `app/auth.py`，后续可增加 OA 一键登录 / 账号密码登录 Provider。
 - 兼容旧版 `X-Device-Token`（`DEVICE_TOKEN`）静态令牌，方便旧调试版过渡。
 

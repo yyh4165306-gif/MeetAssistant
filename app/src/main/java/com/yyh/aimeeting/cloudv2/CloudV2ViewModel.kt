@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.yyh.aimeeting.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,13 @@ data class CloudV2UiState(
     val detail: V2MeetingItem? = null,
     val detailLoading: Boolean = false,
     val busy: Boolean = false,
+    val updateInfo: V2AppUpdateInfo? = null,
+    val updateAvailable: Boolean = false,
+    val updateChecking: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateProgress: Float = 0f,
+    val updateError: String? = null,
+    val updateDialogVisible: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -36,6 +44,7 @@ class CloudV2ViewModel(application: Application) : AndroidViewModel(application)
 
     private val identity = CloudDeviceIdentity(application)
     private val api = CloudV2Api(identity)
+    private val updateManager = AppUpdateManager(application)
 
     private val _state = MutableStateFlow(
         CloudV2UiState(verificationCode = identity.verificationCode),
@@ -44,6 +53,7 @@ class CloudV2ViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         refreshAll(showLoading = true)
+        checkForUpdate(autoPrompt = true)
     }
 
     fun refreshAll(showLoading: Boolean = false) {
@@ -354,6 +364,101 @@ class CloudV2ViewModel(application: Application) : AndroidViewModel(application)
             }
         }.onFailure { error ->
             _state.update { it.copy(message = error.message ?: "刷新会议列表失败") }
+        }
+    }
+
+    fun checkForUpdate(autoPrompt: Boolean = false) {
+        if (_state.value.updateChecking || _state.value.updateDownloading) return
+        _state.update { it.copy(updateChecking = true, updateError = null) }
+        viewModelScope.launch {
+            try {
+                val info = api.checkAppUpdate()
+                val available = info.available &&
+                    info.version_code > BuildConfig.VERSION_CODE &&
+                    info.download_url.isNotBlank()
+                _state.update { current ->
+                    val message = when {
+                        autoPrompt -> current.message
+                        !info.available -> "更新服务暂无可用安装包"
+                        !available -> "当前已是最新版本"
+                        else -> current.message
+                    }
+                    current.copy(
+                        updateChecking = false,
+                        updateInfo = info,
+                        updateAvailable = available,
+                        updateError = null,
+                        updateDialogVisible = current.updateDialogVisible || (autoPrompt && available),
+                        message = message,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                _state.update {
+                    it.copy(
+                        updateChecking = false,
+                        updateError = error.message ?: "检查更新失败",
+                        message = if (!autoPrompt) (error.message ?: "检查更新失败") else it.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun showUpdateDialog() {
+        if (_state.value.updateAvailable) {
+            _state.update { it.copy(updateDialogVisible = true) }
+        } else {
+            checkForUpdate(autoPrompt = false)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!_state.value.updateDownloading) {
+            _state.update { it.copy(updateDialogVisible = false) }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val current = _state.value
+        val info = current.updateInfo ?: return
+        if (!current.updateAvailable || current.updateDownloading) return
+        if (!updateManager.hasInstallPermission()) {
+            updateManager.openInstallPermissionSettings()
+            _state.update {
+                it.copy(
+                    updateDialogVisible = false,
+                    message = "请允许安装未知应用后再次点击更新",
+                )
+            }
+            return
+        }
+        _state.update { it.copy(updateDownloading = true, updateProgress = 0f, updateError = null) }
+        viewModelScope.launch {
+            try {
+                val file = updateManager.downloadApk(info) { progress ->
+                    _state.update { it.copy(updateProgress = progress.coerceIn(0f, 1f)) }
+                }
+                _state.update { it.copy(updateDownloading = false, updateProgress = 1f) }
+                val launched = updateManager.installApk(file)
+                _state.update {
+                    it.copy(
+                        updateDialogVisible = false,
+                        message = if (launched) "已打开系统安装程序" else "请允许安装未知应用后再次点击更新",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                _state.update {
+                    it.copy(
+                        updateDownloading = false,
+                        updateError = error.message ?: "下载更新失败",
+                        message = error.message ?: "下载更新失败",
+                    )
+                }
+            }
         }
     }
 

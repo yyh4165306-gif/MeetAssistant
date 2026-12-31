@@ -318,6 +318,8 @@ private fun CloudV2Content(viewModel: CloudV2ViewModel) {
                                 viewModel.openMeeting(meetingId)
                             },
                             onCreateCabinet = { cabinetDialog = CabinetDialogState.Create },
+                            onCheckUpdate = { viewModel.checkForUpdate(autoPrompt = false) },
+                            onUpdate = { viewModel.showUpdateDialog() },
                         )
                     }
                 },
@@ -390,6 +392,61 @@ private fun CloudV2Content(viewModel: CloudV2ViewModel) {
                 }) { Text("删除", color = IosColors.Red) }
             },
             dismissButton = { TextButton(onClick = { confirmDeleteMeeting = null }) { Text("取消") } },
+        )
+    }
+
+    val updateInfo = state.updateInfo
+    if (state.updateDialogVisible && state.updateAvailable && updateInfo != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissUpdateDialog() },
+            title = { Text("发现新版本 ${updateInfo.version_name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "当前版本 v${BuildConfig.VERSION_NAME}，新版本 ${updateInfo.version_name}" +
+                            if (updateInfo.size_bytes > 0) "（${formatUpdateSize(updateInfo.size_bytes)}）" else "",
+                        fontSize = 14.sp,
+                        color = IosColors.Text,
+                    )
+                    if (updateInfo.notes.isNotBlank()) {
+                        Text(updateInfo.notes, fontSize = 13.sp, color = IosColors.Secondary, lineHeight = 19.sp)
+                    }
+                    if (state.updateDownloading) {
+                        LinearProgressIndicator(
+                            progress = { state.updateProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)),
+                            color = IosColors.Blue,
+                            trackColor = IosColors.Separator,
+                        )
+                        Text(
+                            "正在下载 ${(state.updateProgress * 100).toInt().coerceIn(0, 100)}%",
+                            fontSize = 12.sp,
+                            color = IosColors.Secondary,
+                        )
+                    }
+                    state.updateError?.let { error ->
+                        Text("更新失败：$error", fontSize = 12.sp, color = IosColors.Red)
+                    }
+                    Text(
+                        "Android 原生应用不支持安全热更新，将下载最新安装包并调起系统安装。",
+                        fontSize = 11.sp,
+                        color = IosColors.Secondary,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.downloadAndInstallUpdate() },
+                    enabled = !state.updateDownloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = IosColors.Blue),
+                ) { Text(if (state.updateDownloading) "下载中…" else "下载并安装") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.dismissUpdateDialog() },
+                    enabled = !state.updateDownloading,
+                ) { Text("稍后") }
+            },
         )
     }
 }
@@ -468,6 +525,8 @@ private fun CloudDrawerContent(
     onOpenCabinet: (V2Cabinet) -> Unit,
     onOpenMeeting: (String) -> Unit,
     onCreateCabinet: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
     Column(
@@ -568,6 +627,13 @@ private fun CloudDrawerContent(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item {
+                AppUpdateCard(
+                    state = state,
+                    onCheckUpdate = onCheckUpdate,
+                    onUpdate = onUpdate,
+                )
+            }
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -658,6 +724,82 @@ private fun CloudDrawerContent(
             }
         }
     }
+}
+
+@Composable
+private fun AppUpdateCard(
+    state: CloudV2UiState,
+    onCheckUpdate: () -> Unit,
+    onUpdate: () -> Unit,
+) {
+    val info = state.updateInfo
+    val statusText = when {
+        state.updateDownloading -> "正在下载更新 ${(state.updateProgress * 100).toInt().coerceIn(0, 100)}%"
+        state.updateAvailable && info != null -> buildString {
+            append("发现新版本 ${info.version_name}")
+            if (info.size_bytes > 0) append(" · ${formatUpdateSize(info.size_bytes)}")
+        }
+        state.updateChecking -> "正在检查更新…"
+        state.updateError != null -> "更新失败：${state.updateError}"
+        info != null && info.available -> "当前 v${BuildConfig.VERSION_NAME}，已是最新版本"
+        else -> "当前 v${BuildConfig.VERSION_NAME}"
+    }
+    val actionText = when {
+        state.updateDownloading || state.updateChecking -> ""
+        state.updateAvailable -> "立即更新"
+        else -> "检查更新"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(IosColors.SoftCard)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("应用更新", fontSize = 13.sp, color = IosColors.Secondary, fontWeight = FontWeight.Medium)
+                Text(
+                    text = statusText,
+                    fontSize = 12.sp,
+                    color = if (state.updateAvailable) IosColors.Blue else IosColors.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (actionText.isNotBlank()) {
+                Text(
+                    text = actionText,
+                    fontSize = 13.sp,
+                    color = IosColors.Blue,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable {
+                            if (state.updateAvailable) onUpdate() else onCheckUpdate()
+                        }
+                        .padding(6.dp),
+                )
+            }
+        }
+        if (state.updateDownloading) {
+            LinearProgressIndicator(
+                progress = { state.updateProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                color = IosColors.Blue,
+                trackColor = IosColors.Separator,
+            )
+        }
+    }
+}
+
+private fun formatUpdateSize(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${bytes / 1024} KB"
 }
 
 @Composable

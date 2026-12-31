@@ -346,6 +346,31 @@ def test_public_apk_download_and_qr(tmp_path: Path) -> None:
         assert qr.headers["content-type"].startswith("image/svg+xml")
         assert b"<svg" in qr.content
 
+        update = client.get("/api/v1/public/app-update").json()
+        assert update["available"] is False
+        assert update["version_code"] == 0
+        assert update["size_bytes"] == len(fake_apk)
+        (settings.upload_dir / "app-update.json").write_text(
+            json.dumps(
+                {
+                    "version_code": 1234,
+                    "version_name": "0.2.1234",
+                    "sha256": "abc123",
+                    "notes": "测试更新",
+                    "published_at": "2026-12-31T00:00:00Z",
+                }
+            ),
+            encoding="utf-8",
+        )
+        update = client.get("/api/v1/public/app-update").json()
+        assert update["available"] is True
+        assert update["version_code"] == 1234
+        assert update["version_name"] == "0.2.1234"
+        assert update["download_url"] == "http://192.168.1.23:20000/upload/meeting.apk"
+        assert update["sha256"] == "abc123"
+        assert update["notes"] == "测试更新"
+        assert update["published_at"] == "2026-12-31T00:00:00Z"
+
 
 def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) -> None:
     settings = make_settings(tmp_path)

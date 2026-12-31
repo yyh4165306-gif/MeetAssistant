@@ -240,6 +240,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "size_bytes": path.stat().st_size if path.is_file() else 0,
         }
 
+    @app.get("/api/v1/public/app-update")
+    async def public_app_update() -> dict[str, Any]:
+        base = cfg.public_base_url.rstrip("/")
+        apk_path = cfg.upload_dir / "meeting.apk"
+        metadata_path = cfg.upload_dir / "app-update.json"
+        metadata: dict[str, Any] = {}
+        if metadata_path.is_file():
+            try:
+                loaded = json.loads(metadata_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    metadata = loaded
+            except Exception as error:  # noqa: BLE001 - keep update endpoint usable
+                logger.warning("invalid app-update.json: %s", error)
+        try:
+            version_code = int(metadata.get("version_code") or 0)
+        except (TypeError, ValueError):
+            version_code = 0
+        try:
+            size_bytes = int(metadata.get("size_bytes") or 0)
+        except (TypeError, ValueError):
+            size_bytes = 0
+        if size_bytes <= 0 and apk_path.is_file():
+            size_bytes = apk_path.stat().st_size
+        return {
+            "available": version_code > 0 and apk_path.is_file(),
+            "version_code": version_code,
+            "version_name": str(metadata.get("version_name") or ""),
+            "download_url": str(metadata.get("download_url") or f"{base}/upload/meeting.apk"),
+            "size_bytes": size_bytes,
+            "sha256": str(metadata.get("sha256") or ""),
+            "notes": str(metadata.get("notes") or ""),
+            "published_at": metadata.get("published_at"),
+        }
+
     @app.get("/api/v1/public/app-qr.svg")
     async def public_app_qr() -> Response:
         import segno

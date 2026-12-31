@@ -93,6 +93,11 @@ class CloudV2Api(
         return V2Json.decodeFromString<V2MeetingsResponse>(body).meetings
     }
 
+    suspend fun checkAppUpdate(): V2AppUpdateInfo {
+        val body = execute(Request.Builder().url("$baseUrl/api/v1/public/app-update").get().build())
+        return V2Json.decodeFromString<V2AppUpdateInfo>(body)
+    }
+
     suspend fun getMeeting(meetingId: String): V2MeetingItem {
         val body = execute(requestBuilder("$baseUrl/api/v1/me/meetings/$meetingId").get().build())
         return V2Json.decodeFromString<V2MeetingItem>(body)
