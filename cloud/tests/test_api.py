@@ -354,6 +354,10 @@ def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) ->
         created = client.post("/api/v1/meetings", json={"title": "合同评审会议"}, headers=device_headers)
         assert created.status_code == 200
         meeting_id = created.json()["id"]
+        # Private meetings are not exposed through the unauthenticated public API.
+        assert client.get(f"/api/v1/public/meetings/{meeting_id}").status_code == 404
+        assert client.get(f"/api/v1/public/meetings/{meeting_id}/audio").status_code == 404
+        assert client.get("/api/v1/public/meetings").status_code == 200
         ws_path = created.json()["websocket_path"]
         with client.websocket_connect(ws_path, headers=device_headers) as websocket:
             assert websocket.receive_json()["type"] == "status"
@@ -393,6 +397,21 @@ def test_device_account_cabinet_share_oa_and_search_operators(tmp_path: Path) ->
         assert shared.json()["visibility"] == "public"
         public = client.get("/api/v1/public/meetings", headers=other_headers).json()["meetings"]
         assert any(item["id"] == meeting_id for item in public)
+        # Guests without a device code can browse and open public-space meetings.
+        guest_list = client.get("/api/v1/public/meetings")
+        assert guest_list.status_code == 200
+        guest_items = guest_list.json()["meetings"]
+        assert any(item["id"] == meeting_id for item in guest_items)
+        assert all("owner_device_id" not in item and "account_id" not in item for item in guest_items)
+        guest_detail = client.get(f"/api/v1/public/meetings/{meeting_id}")
+        assert guest_detail.status_code == 200
+        guest_body = guest_detail.json()
+        assert guest_body["is_owner"] is False
+        assert guest_body["segments"]
+        assert "account_id" not in guest_body and "owner_device_id" not in guest_body
+        guest_audio = client.get(f"/api/v1/public/meetings/{meeting_id}/audio")
+        assert guest_audio.status_code == 200
+        assert guest_audio.content[:4] == b"RIFF"
         other_detail = client.get(f"/api/v1/me/meetings/{meeting_id}", headers=other_headers)
         assert other_detail.status_code == 200
         assert other_detail.json()["is_owner"] is False

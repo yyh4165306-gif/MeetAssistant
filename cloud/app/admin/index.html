@@ -11,11 +11,12 @@
     <div class="login-card">
       <div class="login-logo">M</div>
       <h1>会议助手</h1>
-      <p class="login-sub">输入手机端抽屉菜单中的 2 位验证码，查看并整理你的会议记录</p>
+      <p class="login-sub">输入手机端抽屉菜单中的 2 位验证码可查看私有空间；不输入验证码则只查看公共空间</p>
       <form id="login-form">
-        <input id="code-input" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="2 位数字验证码" autocomplete="one-time-code" maxlength="2">
+        <input id="code-input" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="2 位数字验证码（可留空）" autocomplete="one-time-code" maxlength="2">
         <button type="submit" class="primary-btn">验证并进入</button>
       </form>
+      <button id="public-enter-btn" type="button" class="ghost-btn full">不输入验证码，仅进入公共空间</button>
       <p id="login-error" class="error"></p>
       <div class="login-foot">验证码登录为独立模块，后续将支持 OA 一键登录 / 账号密码登录</div>
     </div>
@@ -39,7 +40,7 @@
 
     <main class="layout">
       <aside class="sidebar">
-        <div class="profile-card">
+        <div id="profile-card" class="profile-card">
           <div class="avatar">📱</div>
           <div class="profile-info">
             <div id="profile-name" class="profile-name">我的设备</div>
@@ -47,11 +48,11 @@
           </div>
         </div>
         <nav class="nav-section">
-          <div class="nav-title">会议</div>
-          <button class="nav-item active" data-view="all"><span>🗂 全部会议</span><span id="count-all" class="count">0</span></button>
-          <button class="nav-item" data-view="public"><span>🌐 公共空间</span><span id="count-public" class="count">0</span></button>
+          <div id="nav-title" class="nav-title">会议</div>
+          <button id="nav-all-btn" class="nav-item active" data-view="all"><span>🗂 私有空间</span><span id="count-all" class="count">0</span></button>
+          <button id="nav-public-btn" class="nav-item" data-view="public"><span>🌐 公共空间</span><span id="count-public" class="count">0</span></button>
         </nav>
-        <div class="nav-section">
+        <div id="cabinet-nav-section" class="nav-section">
           <div class="nav-title-row"><span class="nav-title">文件柜</span><span class="muted small">AI 自动归档</span></div>
           <div id="cabinet-list" class="cabinet-list"></div>
         </div>
@@ -63,8 +64,8 @@
       <section class="content">
         <div class="content-head">
           <div>
-            <h2 id="view-title">全部会议</h2>
-            <p id="view-subtitle" class="muted">你的会议记录会显示在这里</p>
+            <h2 id="view-title">私有空间</h2>
+            <p id="view-subtitle" class="muted">本设备的私有会议记录</p>
           </div>
           <div id="search-summary" class="search-summary"></div>
         </div>
