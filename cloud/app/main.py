@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import io
 import json
 import logging
 import uuid
@@ -11,7 +12,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import auth
@@ -76,6 +77,7 @@ def _account_payload(account: dict[str, Any]) -> DeviceAccountResponse:
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
     db = MeetingDb(cfg.db_path)
+    cfg.upload_dir.mkdir(parents=True, exist_ok=True)
     migrated_codes = auth.migrate_verification_codes(db)
     if migrated_codes:
         logger.info("migrated %d verification codes to 2 digits", migrated_codes)
@@ -214,6 +216,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/")
     async def root() -> RedirectResponse:
         return RedirectResponse(url="/admin/")
+
+    @app.get("/upload/meeting.apk")
+    async def download_meeting_apk() -> FileResponse:
+        path = cfg.upload_dir / "meeting.apk"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="安装包尚未上传")
+        return FileResponse(
+            path,
+            media_type="application/vnd.android.package-archive",
+            filename="meeting.apk",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/api/v1/public/app-download")
+    async def public_app_download() -> dict[str, Any]:
+        base = cfg.public_base_url.rstrip("/")
+        path = cfg.upload_dir / "meeting.apk"
+        return {
+            "download_url": f"{base}/upload/meeting.apk",
+            "admin_url": f"{base}/admin/",
+            "exists": path.is_file(),
+            "size_bytes": path.stat().st_size if path.is_file() else 0,
+        }
+
+    @app.get("/api/v1/public/app-qr.svg")
+    async def public_app_qr() -> Response:
+        import segno
+
+        download_url = f"{cfg.public_base_url.rstrip('/')}/upload/meeting.apk"
+        qr = segno.make(download_url, error="m")
+        buffer = io.BytesIO()
+        qr.save(buffer, kind="svg", scale=4, border=2, xmldecl=False)
+        return Response(
+            content=buffer.getvalue(),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
 
     @app.get("/health")
     async def health() -> dict[str, Any]:

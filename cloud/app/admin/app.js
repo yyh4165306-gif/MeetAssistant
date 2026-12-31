@@ -608,7 +608,21 @@
   $('logout-btn').addEventListener('click', logout);
   $('detail-close').addEventListener('click', () => { detailPanel.classList.add('hidden'); currentDetail = null; renderSidebar(); refreshMain(); });
 
+  async function loadDownloadInfo() {
+    try {
+      const response = await fetch('/api/v1/public/app-download');
+      if (!response.ok) return;
+      const data = await response.json();
+      const link = $('download-link');
+      if (link && data.download_url) {
+        link.href = data.download_url;
+        link.textContent = data.download_url;
+      }
+    } catch (_) {}
+  }
+
   async function boot() {
+    loadDownloadInfo();
     if (!token) { showLogin(); return; }
     guestMode = false;
     try {

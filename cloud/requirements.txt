@@ -5,3 +5,4 @@ numpy>=2.0,<3.0
 sherpa-onnx==2.0.4
 fastembed>=0.4,<2.0
 qdrant-client==1.12.1
+segno>=1.6,<2.0
