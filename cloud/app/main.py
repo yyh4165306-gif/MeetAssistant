@@ -193,6 +193,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail="无权查看该会议")
         return meeting
 
+    def get_public_meeting(meeting_id: str) -> dict[str, Any]:
+        meeting = db.get_meeting(meeting_id, include_segments=True)
+        if meeting is None or meeting.get("visibility") != "public":
+            raise HTTPException(status_code=404, detail="公共会议不存在")
+        meeting["audio_url"] = f"/api/v1/public/meetings/{meeting_id}/audio"
+        meeting["is_owner"] = False
+        meeting["speaker_count"] = len(
+            {
+                segment.get("speaker_id")
+                for segment in meeting.get("segments", [])
+                if segment.get("speaker_id") is not None
+            }
+        )
+        meeting.pop("account_id", None)
+        meeting.pop("owner_device_id", None)
+        return meeting
+
     # ------------------------------------------------------------------ basic routes
     @app.get("/")
     async def root() -> RedirectResponse:
@@ -455,10 +472,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/public/meetings")
     async def public_meetings(
         limit: int = Query(default=200, ge=1, le=1000),
-        account: dict[str, Any] = Depends(require_account),
     ) -> dict[str, Any]:
         meetings = db.list_public_meetings(limit)
+        for meeting in meetings:
+            meeting.pop("account_id", None)
+            meeting.pop("owner_device_id", None)
         return {"meetings": meetings, "count": len(meetings)}
+
+    @app.get("/api/v1/public/meetings/{meeting_id}")
+    async def public_meeting_detail(meeting_id: str) -> dict[str, Any]:
+        return get_public_meeting(meeting_id)
+
+    @app.get("/api/v1/public/meetings/{meeting_id}/audio")
+    async def public_meeting_audio(meeting_id: str) -> FileResponse:
+        meeting = get_public_meeting(meeting_id)
+        audio_file = meeting.get("audio_file")
+        if not audio_file:
+            raise HTTPException(status_code=404, detail="录音不存在")
+        path = (cfg.audio_dir / audio_file).resolve()
+        if cfg.audio_dir.resolve() not in path.parents or not path.is_file():
+            raise HTTPException(status_code=404, detail="录音不存在")
+        return FileResponse(path, media_type="audio/wav", filename=f"{meeting_id}.wav")
 
     @app.get("/api/v1/me/meetings/{meeting_id}")
     async def me_meeting_detail(

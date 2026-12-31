@@ -74,6 +74,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .login-card input:focus { border-color: var(--primary); background: #fff; }
 .login-card .primary-btn { width: 100%; padding: 13px; font-size: 16px; border-radius: 14px; }
+.login-card #public-enter-btn { margin-top: 10px; padding: 11px 12px; font-size: 13px; border-radius: 14px; }
 .login-foot { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.5; }
 
 .app { display: flex; flex-direction: column; height: 100%; }

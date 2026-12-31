@@ -5,6 +5,8 @@
   const loginForm = $('login-form');
   const codeInput = $('code-input');
   const loginError = $('login-error');
+  const publicEnterBtn = $('public-enter-btn');
+  const logoutBtn = $('logout-btn');
   const searchInput = $('search-input');
   const searchBtn = $('search-btn');
   const meetingGrid = $('meeting-grid');
@@ -16,6 +18,7 @@
   const statusPill = $('status-pill');
 
   let token = localStorage.getItem('meeting_console_token') || '';
+  let guestMode = false;
   let profile = null;
   let cabinets = [];
   let meetings = [];
@@ -120,7 +123,21 @@
     return text ? JSON.parse(text) : {};
   }
 
+  function renderModeChrome() {
+    const searchWrap = document.querySelector('.search-wrap');
+    if (searchWrap) searchWrap.style.display = guestMode ? 'none' : '';
+    $('new-cabinet-btn').style.display = guestMode ? 'none' : '';
+    $('cabinet-nav-section').style.display = guestMode ? 'none' : '';
+    $('nav-all-btn').style.display = guestMode ? 'none' : '';
+    $('profile-card').style.display = guestMode ? 'none' : '';
+    $('nav-title').textContent = guestMode ? '空间' : '会议';
+    logoutBtn.textContent = guestMode ? '设备码登录' : '退出';
+    statusPill.textContent = guestMode ? '公共空间' : '已连接';
+  }
+
   function showLogin(message = '') {
+    guestMode = false;
+    renderModeChrome();
     appEl.classList.add('hidden');
     loginScreen.classList.remove('hidden');
     loginError.textContent = message;
@@ -130,12 +147,50 @@
   function logout() {
     token = '';
     profile = null;
+    guestMode = false;
     localStorage.removeItem('meeting_console_token');
     detailPanel.classList.add('hidden');
+    currentDetail = null;
     showLogin();
   }
 
+  async function enterGuest() {
+    token = '';
+    profile = null;
+    guestMode = true;
+    cabinets = [];
+    meetings = [];
+    publicMeetings = [];
+    currentDetail = null;
+    localStorage.removeItem('meeting_console_token');
+    loginError.textContent = '';
+    codeInput.value = '';
+    detailPanel.classList.add('hidden');
+    loginScreen.classList.add('hidden');
+    appEl.classList.remove('hidden');
+    activeView = 'public';
+    activeCabinetId = null;
+    searchQuery = '';
+    searchInput.value = '';
+    renderModeChrome();
+    try {
+      await loadAll();
+    } catch (error) {
+      toast(error.message || '加载公共空间失败');
+    }
+  }
+
   async function loadAll() {
+    if (guestMode) {
+      const publicData = await api('/api/v1/public/meetings?limit=500');
+      profile = null;
+      cabinets = [];
+      meetings = [];
+      publicMeetings = publicData.meetings || [];
+      renderSidebar();
+      await refreshMain();
+      return;
+    }
     const [profileData, cabinetsData, ownData, publicData] = await Promise.all([
       api('/api/v1/me/profile'),
       api('/api/v1/me/cabinets'),
@@ -151,8 +206,14 @@
   }
 
   function renderSidebar() {
-    $('profile-name').textContent = profile?.device_name || profile?.device_id || '我的设备';
-    $('profile-code').textContent = profile?.verification_code || '--';
+    renderModeChrome();
+    if (guestMode) {
+      $('profile-name').textContent = '公共空间';
+      $('profile-code').textContent = '访客模式';
+    } else {
+      $('profile-name').textContent = profile?.device_name || profile?.device_id || '我的设备';
+      $('profile-code').textContent = profile?.verification_code || '--';
+    }
     $('count-all').textContent = String(meetings.length);
     $('count-public').textContent = String(publicMeetings.length);
     document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
@@ -226,10 +287,10 @@
 
   async function refreshMain() {
     let items = [];
-    let title = '全部会议';
-    let subtitle = '你的会议记录会显示在这里';
+    let title = '私有空间';
+    let subtitle = '本设备的私有会议记录';
     searchMeta = null;
-    if (activeView === 'public') {
+    if (guestMode || activeView === 'public') {
       title = '公共空间';
       subtitle = '所有设备共享到公共空间的会议记录';
       items = publicMeetings.map(normalizeListItem);
@@ -309,7 +370,8 @@
 
   async function openDetail(meetingId) {
     try {
-      currentDetail = await api(`/api/v1/me/meetings/${encodeURIComponent(meetingId)}`);
+      const endpoint = guestMode ? '/api/v1/public/meetings' : '/api/v1/me/meetings';
+      currentDetail = await api(`${endpoint}/${encodeURIComponent(meetingId)}`);
       detailTab = 'summary';
       detailPanel.classList.remove('hidden');
       renderDetail();
@@ -370,7 +432,9 @@
       btn.classList.toggle('active', btn.dataset.tab === detailTab);
     });
     if (detailTab === 'audio') {
-      const audioSrc = `/api/v1/me/meetings/${encodeURIComponent(meeting.id)}/audio?session=${encodeURIComponent(token)}`;
+      const audioSrc = guestMode
+        ? `/api/v1/public/meetings/${encodeURIComponent(meeting.id)}/audio`
+        : `/api/v1/me/meetings/${encodeURIComponent(meeting.id)}/audio?session=${encodeURIComponent(token)}`;
       container.innerHTML = `<div class="audio-shell">
         <p class="muted small">会议录音（WAV，16kHz 单声道）</p>
         <audio controls preload="metadata" src="${audioSrc}"></audio>
@@ -446,6 +510,10 @@
   }
 
   async function reloadAfterChange() {
+    if (guestMode) {
+      await loadAll();
+      return;
+    }
     const [profileData, cabinetsData, ownData, publicData] = await Promise.all([
       api('/api/v1/me/profile'),
       api('/api/v1/me/cabinets'),
@@ -465,6 +533,7 @@
   }
 
   async function doSearch() {
+    if (guestMode) return;
     const query = searchInput.value.trim();
     if (!query) {
       if (activeView === 'cabinet') {
@@ -491,7 +560,7 @@
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const code = codeInput.value.trim();
-    if (!code) { loginError.textContent = '请输入验证码'; return; }
+    if (!code) { await enterGuest(); return; }
     if (!/^\d{2}$/.test(code)) { loginError.textContent = '请输入 2 位数字验证码'; return; }
     const response = await fetch('/api/v1/auth/code-login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
@@ -502,17 +571,28 @@
     }
     const data = await response.json();
     token = data.token;
+    guestMode = false;
+    activeView = 'all';
+    activeCabinetId = null;
+    searchQuery = '';
+    searchInput.value = '';
     localStorage.setItem('meeting_console_token', token);
     loginError.textContent = '';
     loginScreen.classList.add('hidden');
     appEl.classList.remove('hidden');
-    statusPill.textContent = '已连接';
+    renderModeChrome();
     await loadAll();
   });
 
+  publicEnterBtn.addEventListener('click', enterGuest);
+
   document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeView = btn.dataset.view;
+      if (guestMode) {
+        activeView = 'public';
+      } else {
+        activeView = btn.dataset.view;
+      }
       activeCabinetId = null;
       searchQuery = '';
       searchInput.value = '';
@@ -530,9 +610,11 @@
 
   async function boot() {
     if (!token) { showLogin(); return; }
+    guestMode = false;
     try {
       loginScreen.classList.add('hidden');
       appEl.classList.remove('hidden');
+      renderModeChrome();
       await loadAll();
       statusPill.textContent = '已连接';
     } catch (error) {
