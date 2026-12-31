@@ -512,20 +512,18 @@ private fun CloudDrawerContent(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = state.verificationCode.ifBlank { "加载中…" },
-                fontSize = 30.sp,
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 4.sp,
+                letterSpacing = 6.sp,
                 color = IosColors.Text,
             )
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = state.account?.device_name ?: "本设备账号",
-                    fontSize = 12.sp,
+                    text = "在管理面板输入此验证码即可查看会议记录",
+                    fontSize = 11.sp,
                     color = IosColors.Secondary,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "复制",
@@ -541,11 +539,27 @@ private fun CloudDrawerContent(
                         .padding(4.dp),
                 )
             }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(IosColors.SoftCard)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
-                text = "在网页控制台输入此验证码即可查看会议记录",
-                fontSize = 11.sp,
+                text = "管理面板",
+                fontSize = 13.sp,
                 color = IosColors.Secondary,
-                modifier = Modifier.padding(top = 4.dp),
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = "${BuildConfig.CLOUD_BASE_URL.trimEnd('/')}/admin/",
+                fontSize = 14.sp,
+                color = IosColors.Blue,
+                fontWeight = FontWeight.Medium,
             )
         }
 

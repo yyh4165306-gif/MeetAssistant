@@ -168,10 +168,22 @@ class MeetingDb:
     def get_account_by_code(self, verification_code: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT * FROM accounts WHERE UPPER(verification_code) = UPPER(?)",
+                "SELECT * FROM accounts WHERE verification_code = ?",
                 (verification_code,),
             ).fetchone()
         return dict(row) if row else None
+
+    def list_accounts(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM accounts ORDER BY created_at ASC").fetchall()
+        return [dict(row) for row in rows]
+
+    def update_account_verification_code(self, account_id: str, verification_code: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE accounts SET verification_code = ? WHERE id = ?",
+                (verification_code, account_id),
+            )
 
     def touch_account(
         self,

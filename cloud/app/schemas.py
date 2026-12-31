@@ -34,7 +34,7 @@ class DeviceAccountResponse(BaseModel):
 
 
 class CodeLoginRequest(BaseModel):
-    code: str = Field(min_length=4, max_length=32)
+    code: str = Field(min_length=2, max_length=2, pattern=r"^\d{2}$")
 
 
 class CodeLoginResponse(BaseModel):

@@ -152,7 +152,7 @@
 
   function renderSidebar() {
     $('profile-name').textContent = profile?.device_name || profile?.device_id || '我的设备';
-    $('profile-code').textContent = profile?.verification_code || '------';
+    $('profile-code').textContent = profile?.verification_code || '--';
     $('count-all').textContent = String(meetings.length);
     $('count-public').textContent = String(publicMeetings.length);
     document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
@@ -490,13 +490,14 @@
 
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const code = codeInput.value.trim().toUpperCase();
+    const code = codeInput.value.trim();
     if (!code) { loginError.textContent = '请输入验证码'; return; }
+    if (!/^\d{2}$/.test(code)) { loginError.textContent = '请输入 2 位数字验证码'; return; }
     const response = await fetch('/api/v1/auth/code-login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
     });
     if (!response.ok) {
-      loginError.textContent = '验证码无效，请检查手机端抽屉菜单中的验证码';
+      loginError.textContent = '验证码无效，请检查手机端抽屉菜单中的 2 位验证码';
       return;
     }
     const data = await response.json();
